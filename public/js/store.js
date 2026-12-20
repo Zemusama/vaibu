@@ -1,5 +1,6 @@
 // État de l'utilisateur : stockage local + synchro facultative du compte (capacité db de l'artefact).
 import { dayKey, debounce } from "./util.js";
+import { accountsEnabled, accountDb } from "./account.js";
 
 const LS_KEY = "vaibu.v1";
 const SHARDS = 16;
@@ -107,7 +108,8 @@ function shardOf(key) {
   return h % SHARDS;
 }
 
-let db = null, uid = null, syncStatus = "local";
+let db = null, uid = null, syncStatus = "local", accountEmail = null;
+export const getAccountEmail = () => (db ? accountEmail : null);
 const listeners = new Set();
 export const onSync = fn => listeners.add(fn);
 const setStatus = s => { syncStatus = s; listeners.forEach(f => f(s)); };
@@ -117,12 +119,19 @@ const coreOf = () => ({ profile: state.profile, settings: state.settings, readTe
 
 export async function initSync() {
   try {
+    if (accountsEnabled()) {
+      // site hébergé : compte Supabase (rien à synchroniser tant qu'on n'est pas connecté)
+      const a = await accountDb();
+      if (!a) { db = null; uid = null; setStatus("local"); return; }
+      db = a; uid = a.uid; accountEmail = a.email;
+    } else {
     if (!window.claude?.use) return;
     const [d, user] = await Promise.all([window.claude.use("db"), window.claude.use("user")]);
     if (!d || !user) return;
     uid = await user.id();
     if (!uid) return;
     db = d;
+    }
     setStatus("sync");
     const col = "data/users/" + uid;
     const snaps = await Promise.all(["core", "days", ...Array.from({ length: SHARDS }, (_, i) => "w" + i)].map(id => db.doc(col + "/" + id).get().catch(() => null)));
@@ -185,4 +194,14 @@ async function flush() {
   } finally { flushing = false; }
 }
 const flushSoon = debounce(flush, 4000);
+
+// Déconnexion : on envoie ce qui reste, puis on repart d'un état vierge sur cet appareil
+// (la progression reste dans le compte et revient à la prochaine connexion).
+export async function logoutReset() {
+  saveLocal(); await flush();
+  db = null; uid = null; accountEmail = null;
+  for (const k of Object.keys(state)) delete state[k];
+  Object.assign(state, fresh());
+  saveLocal(); setStatus("local");
+}
 addEventListener("pagehide", () => { saveLocal(); flush(); });

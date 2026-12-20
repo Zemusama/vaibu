@@ -1,6 +1,7 @@
 // Point d'entrée : chargement des données, routeur par #hash, synchro du compte.
 import { $, $$, h, toast } from "./util.js";
 import { state, initSync, onSync } from "./store.js";
+import { accountsEnabled } from "./account.js";
 import { loadDict } from "./dict.js";
 import { initTokenizer, analyze } from "./nlp.js";
 import { setCorpus, currentSession } from "./reader.js";
@@ -65,9 +66,10 @@ async function boot() {
   // synchro du compte (si la page tourne dans Claude avec la capacité db)
   const chip = $("#syncChip");
   onSync(s => {
-    chip.textContent = { sync: "synchronisation…", ok: "synchronisé", err: "synchro en échec", loaded: "synchronisé" }[s] || "stockage local";
+    chip.textContent = { sync: "synchronisation…", ok: "synchronisé", err: "synchro en échec", loaded: "synchronisé" }[s] || (accountsEnabled() ? "se connecter" : "stockage local");
     if (s === "loaded") route();
   });
+  if (accountsEnabled()) { chip.style.cursor = "pointer"; chip.onclick = () => { location.hash = "#reglages"; }; }
   initSync();
   setInterval(updateBadge, 60000);
 }

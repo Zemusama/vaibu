@@ -1,6 +1,7 @@
 // Vues : accueil/lecture, révisions, progrès, niveau, bibliothèque, réglages, accueil du premier lancement.
 import { h, $, esc, fmtDuration, fmtInt, pct, toast, dayKey, parseDay, addDays, jlptFromVocab, jlptLabel, clamp, isKanji, debounce } from "./util.js";
-import { state, today, touchCore, touchWord, word, resetAll, importState, getSyncStatus } from "./store.js";
+import { state, today, touchCore, touchWord, word, resetAll, importState, getSyncStatus, getAccountEmail, initSync, logoutReset } from "./store.js";
+import { accountsEnabled, signIn, signUp, signOut } from "./account.js";
 import { startSession, resumeSession, currentSession, rankTexts, rankedPool, corpus, libraryTexts, statusFr, kpi, relDay } from "./reader.js";
 import { pKnown, pPrior, targetCoverage, userJlpt, setTheta, PRIOR_BY_JLPT, textStats } from "./model.js";
 import { reviewQueue, review, preview, Rating, retrievability, ensureCard, dueWords } from "./srs.js";
@@ -679,6 +680,7 @@ export function viewReglages(view) {
   const status = getSyncStatus();
   view.replaceChildren(
     h("h1", { style: "font-size:38px", text: "Réglages" }),
+    accountCard(),
     h("div", { class: "grid g2" },
       h("section", { class: "card grid", style: "gap:14px" }, h("h2", { text: "Lecture" }),
         h("label", { class: "f" }, "Dictionnaire", sel("sLookup", "lookupMode", [["hover", "Au survol (souris)"], ["click", "Au clic / toucher"]])),
@@ -744,4 +746,38 @@ export function onboarding() {
       form, h("div", { style: "margin-top:14px" }, sum),
       h("div", { class: "row", style: "margin-top:16px" }, h("button", { class: "btn shu", onclick: () => finish(true) }, "Affiner avec le test (≈ 3 min)"), h("button", { class: "btn ghost", onclick: () => finish(false) }, "Commencer à lire"))];
   });
+}
+
+
+// ---------- Compte (site hébergé) ----------
+export function accountCard() {
+  if (!accountsEnabled()) return "";
+  const email = getAccountEmail();
+  if (email) {
+    return h("section", { class: "card", id: "account", style: "margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between" },
+      h("div", {}, h("h2", { text: "Compte" }), h("p", { class: "small", text: `Connecté : ${email} · ta progression est sauvegardée en ligne et suit ton compte sur tous tes appareils.` })),
+      h("button", { class: "btn", text: "Se déconnecter", onclick: async () => {
+        await logoutReset(); await signOut(); toast("Déconnecté"); location.hash = "#lire"; location.reload();
+      } }));
+  }
+  const mail = h("input", { type: "email", id: "accMail", autocomplete: "email", placeholder: "e-mail", style: "min-height:44px;font-size:16px" });
+  const pass = h("input", { type: "password", id: "accPass", autocomplete: "current-password", placeholder: "mot de passe (6 caractères min.)", style: "min-height:44px;font-size:16px" });
+  const msg = h("p", { class: "small", role: "status" });
+  const go = fn => async e => {
+    e.preventDefault();
+    const em = mail.value.trim(), pw = pass.value;
+    if (!em || !pw) { msg.textContent = "Indique un e-mail et un mot de passe."; return; }
+    msg.textContent = "…";
+    try { await fn(em, pw); await initSync(); toast("Connecté : progression synchronisée"); location.reload(); }
+    catch (err) { msg.textContent = err.message; }
+  };
+  return h("section", { class: "card", id: "account", style: "margin-bottom:16px" },
+    h("h2", { text: "Compte" }),
+    h("p", { class: "small", text: "Sans compte, ta progression reste dans ce navigateur seulement. Avec un compte, elle est sauvegardée en ligne et retrouvée sur tous tes appareils. Ce que tu as déjà fait ici est repris dans le compte à la première connexion." }),
+    h("form", { style: "display:grid;gap:10px;max-width:420px;margin-top:10px", onsubmit: go(signIn) },
+      mail, pass,
+      h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
+        h("button", { class: "btn primary", type: "submit", text: "Se connecter" }),
+        h("button", { class: "btn", type: "button", text: "Créer un compte", onclick: go(signUp) })),
+      msg));
 }
