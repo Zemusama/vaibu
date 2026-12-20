@@ -56,7 +56,7 @@ export async function viewLire(view) {
     seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
   } }, `${n} p.`)));
   const src = h("select", { "aria-label": "Source des textes", onchange: e => { state.settings.source = e.target.value; touchCore(); } },
-    [["mix", "Textes réels, IA si rien ne colle"], ["real", "Textes réels uniquement"], ["ai", "Textes générés par Claude"]].map(([v, l]) => h("option", { value: v, selected: state.settings.source === v }, l)));
+    [["mix", "Textes réels, IA si rien ne colle"], ["real", "Textes réels uniquement"], ["ai", "Textes écrits par Claude"]].map(([v, l]) => h("option", { value: v, selected: state.settings.source === v }, l)));
   const rec = h("div", { class: "grid", style: "gap:10px" }, h("p", { class: "mute small", text: "Calcul de la difficulté de chaque texte pour toi…" }));
 
   view.replaceChildren(
@@ -77,7 +77,7 @@ export async function viewLire(view) {
         h("h1", { text: "Ta lecture du jour" }),
         h("p", { style: "opacity:.9;max-width:44ch" }, `Des textes choisis pour viser ≈ ${pct(targetCoverage())} de mots connus : une nouveauté par phrase, pas plus.`, due ? ` ${due} mot(s) en cours d'apprentissage seront glissés dans les textes.` : ""),
         h("div", { class: "row", style: "margin:16px 0" }, seg),
-        h("div", { class: "row", style: "margin-bottom:18px" }, src, sample ? null : h("span", { class: "small", style: "opacity:.75", text: "Génération IA disponible dans Claude uniquement." })),
+        h("div", { class: "row", style: "margin-bottom:18px" }, src, null),
         h("div", { class: "row" }, h("button", { class: "btn shu", style: "font-size:18px;padding:12px 26px", onclick: () => startSession(view, { n: pages }) }, "Commencer la session"),
           sentencesReady() ? h("button", { class: "btn", style: "background:rgba(255,255,255,.14);color:#fff", onclick: () => startSession(view, { n: pages, mode: "sentences" }) }, "Phrases i+1 (Tatoeba)") : null),
         sentencesReady() ? h("p", { class: "small", style: "opacity:.75;margin-top:10px", text: state.profile.theta < 1500 ? "Conseillé à ton niveau : les « Phrases i+1 », des phrases réelles avec une seule nouveauté chacune. Peu de textes réels sont encore à ta portée." : "Phrases i+1 : des phrases réelles avec une seule nouveauté chacune." }) : null),
@@ -760,9 +760,9 @@ function realSection(view) {
   const sel = (label, opts, fn) => h("select", { "aria-label": label, onchange: e => { fn(e.target.value); shown = 40; draw(); } }, opts.map(([v, l]) => h("option", { value: v, text: l })));
   const cnt = s => works.filter(w => w.src === s).length;
   const sec = h("section", { class: "sect" }, h("h2", { text: "Textes réels" }),
-    h("p", { class: "small mute", text: `${fmtInt(cnt("aozora"))} œuvres d'Aozora Bunko (domaine public), ${fmtInt(cnt("wikipedia"))} articles de Wikipédia, ${fmtInt(cnt("wikinews"))} dépêches Wikinews, ${fmtInt(cnt("globalvoices"))} articles Global Voices, ${fmtInt(cnt("osaka"))} pages en やさしい日本語 de la ville d'Osaka, ${fmtInt(cnt("wikivoyage") + cnt("wikibooks") + cnt("wikiversity"))} pages Wikivoyage, Wikibooks et Wikiversity, tous sous licence libre.${ri ? ` Corpus construit le ${new Date(ri.built).toLocaleDateString("fr-FR")}.` : ""}` }),
+    h("p", { class: "small mute", text: `${fmtInt(cnt("aozora"))} œuvres d'Aozora Bunko (domaine public), ${fmtInt(cnt("wikipedia"))} articles de Wikipédia, ${fmtInt(cnt("wikinews"))} dépêches Wikinews, ${fmtInt(cnt("globalvoices"))} articles Global Voices, ${fmtInt(cnt("osaka"))} pages en やさしい日本語 de la ville d'Osaka, ${fmtInt(cnt("ia"))} histoires et textes originaux écrits par Claude, ${fmtInt(cnt("wikivoyage") + cnt("wikibooks") + cnt("wikiversity"))} pages Wikivoyage, Wikibooks et Wikiversity, tous sous licence libre.${ri ? ` Corpus construit le ${new Date(ri.built).toLocaleDateString("fr-FR")}.` : ""}` }),
     h("div", { class: "row", style: "margin-bottom:10px" },
-      sel("Source", [["all", "Toutes les sources"], ["aozora", "Aozora Bunko"], ["wikipedia", "Wikipédia"], ["wikinews", "Wikinews"], ["globalvoices", "Global Voices (actualité)"], ["osaka", "やさしい日本語 (ville d'Osaka)"], ["wikivoyage", "Wikivoyage (voyage)"], ["wikibooks", "Wikibooks (manuels)"], ["wikiversity", "Wikiversity (cours)"], ...genres.map(g => [g, "Aozora · " + g])], v => { src = v; }),
+      sel("Source", [["all", "Toutes les sources"], ["aozora", "Aozora Bunko"], ["wikipedia", "Wikipédia"], ["wikinews", "Wikinews"], ["globalvoices", "Global Voices (actualité)"], ["osaka", "やさしい日本語 (ville d'Osaka)"], ["ia", "Textes écrits par Claude"], ["wikivoyage", "Wikivoyage (voyage)"], ["wikibooks", "Wikibooks (manuels)"], ["wikiversity", "Wikiversity (cours)"], ...genres.map(g => [g, "Aozora · " + g])], v => { src = v; }),
       sel("Tri", [["fit", "Les mieux adaptés à mon niveau"], ["easy", "Les plus faciles"], ["hard", "Les plus difficiles"], ["popular", "Les sujets les plus connus"]], v => { band = v; }),
       h("input", { type: "text", placeholder: "Titre, auteur ou thème (ex. 寿司, 猫, 宇宙)", "aria-label": "Chercher un titre, un auteur ou un thème", oninput: debounce(e => { q = e.target.value.trim(); shown = 40; draw(); }, 300) })),
     box, more);
@@ -873,7 +873,7 @@ export function viewReglages(view) {
         chk("sVert", "vertical", "Texte vertical (tategaki)"),
         chk("sResume", "autoResume", "Chaque session reprend d'abord le livre ou l'article en cours"),
         h("fieldset", { style: "border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0" }, h("legend", { class: "small", text: "Sources proposées dans les sessions" }),
-          [["aozora", "Littérature du domaine public (Aozora Bunko)"], ["wikipedia", "Articles Wikipédia"], ["wikinews", "Dépêches Wikinews"], ["globalvoices", "Actualité internationale (Global Voices)"], ["osaka", "Informations pratiques en やさしい日本語 (ville d'Osaka)"], ["wikivoyage", "Guides de voyage (Wikivoyage)"], ["wikibooks", "Manuels scolaires et pratiques (Wikibooks)"], ["wikiversity", "Cours (Wikiversity)"], ["demo", "Textes de démo"]].map(([k, l]) =>
+          [["aozora", "Littérature du domaine public (Aozora Bunko)"], ["wikipedia", "Articles Wikipédia"], ["wikinews", "Dépêches Wikinews"], ["globalvoices", "Actualité internationale (Global Voices)"], ["osaka", "Informations pratiques en やさしい日本語 (ville d'Osaka)"], ["ia", "Histoires et textes originaux écrits par Claude"], ["wikivoyage", "Guides de voyage (Wikivoyage)"], ["wikibooks", "Manuels scolaires et pratiques (Wikibooks)"], ["wikiversity", "Cours (Wikiversity)"], ["demo", "Textes de démo"]].map(([k, l]) =>
             h("label", { style: "display:grid;grid-template-columns:22px 1fr;gap:8px;padding:3px 0;font-size:14px" },
               h("input", { type: "checkbox", checked: S.sources?.[k] !== false, style: "width:18px;height:18px", onchange: e => { S.sources = { ...S.sources, [k]: e.target.checked }; touchCore(); } }), h("span", { text: l }))))),
       h("section", { class: "card grid", style: "gap:14px" }, h("h2", { text: "Répétition espacée" }),

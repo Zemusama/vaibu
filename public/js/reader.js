@@ -33,13 +33,13 @@ export async function rankTexts(list) {
 
 // Pool unifié : segments de textes réels (profils précalculés) + textes de démo.
 // Les textes réels passent devant à adéquation égale ; une œuvre entamée reçoit un bonus.
-export async function rankedPool({ includeDemo = true, includeRead = false } = {}) {
+export async function rankedPool({ includeDemo = true, includeRead = false, only = null } = {}) {
   const out = [];
   const now = Date.now();
   const src = { aozora: true, wikipedia: true, wikinews: true, demo: true, ...state.settings.sources };
   if (realAvailable()) {
     for (const seg of candidates({ includeRead })) {
-      if (src[work(seg).src] === false) continue;
+      if (only ? work(seg).src !== only : src[work(seg).src] === false) continue;
       const rt = state.readTexts[seg.id];
       if (!includeRead && rt?.done && now - rt.ts < 60 * 864e5) continue;
       const st = segStats(seg);
@@ -47,7 +47,7 @@ export async function rankedPool({ includeDemo = true, includeRead = false } = {
       out.push({ kind: "real", seg, st, fit: fitScore(st) + inProgress });
     }
   }
-  if (includeDemo && src.demo !== false) for (const r of await rankTexts(corpus)) {
+  if (includeDemo && !only && src.demo !== false) for (const r of await rankTexts(corpus)) {
     const rt = state.readTexts[r.t.id];
     if (!includeRead && rt && now - rt.ts < 21 * 864e5) continue;
     out.push({ ...r, fit: r.fit - (realAvailable() ? 3 : 0) });
@@ -117,9 +117,20 @@ async function buildSession({ n, source, textId, cont }) {
       await pushFrom(pages, n, await poolText(r), startPage(id));
     }
   }
+  // mode IA sans génération en direct : la banque de textes originaux écrits par Claude, au niveau de l'apprenant
+  if (source === "ai" && !ai) {
+    for (const includeRead of [false, true]) {
+      for (const r of await rankedPool({ only: "ia", includeRead })) {
+        if (pages.length >= n) break;
+        if (pages.some(p => p.textId === r.seg.id)) continue;
+        await pushFrom(pages, n, await poolText(r), startPage(r.seg.id));
+      }
+      if (pages.length >= n) break;
+    }
+  }
   while (pages.length < n) {
     if (!ai || source === "real") {
-      if (source === "ai") toast("Génération IA indisponible ici : textes existants à la place.");
+      if (source === "ai") toast("Banque de textes IA épuisée : textes réels à la place.");
       const pool = await rankedPool({ includeRead: true });
       const r = pool.find(x => pages.every(p => p.textId !== (x.kind === "real" ? x.seg.id : x.t.id)));
       if (!r) break;
@@ -296,7 +307,7 @@ async function renderPage(view) {
   view.replaceChildren(h("div", { class: "reader" },
     h("div", { class: "rhead" },
       h("div", {},
-        h("div", { class: "small mute" }, `${pg.genre || ""} · ${pg.source === "ai" ? "généré par Claude" : pg.source === "import" ? "importé" : pg.source === "aozora" ? (pg.author ? pg.author + " · " : "") + srcLabel(pg.source) : ["wikipedia", "wikinews", "tatoeba", "wikibooks", "wikivoyage", "wikiversity", "globalvoices", "osaka"].includes(pg.source) ? srcLabel(pg.source) : "texte de démo"} · page ${pg.pageIdx + 1}/${pg.pageCount}`),
+        h("div", { class: "small mute" }, `${pg.genre || ""} · ${pg.source === "ai" ? "généré par Claude" : pg.source === "import" ? "importé" : pg.source === "aozora" ? (pg.author ? pg.author + " · " : "") + srcLabel(pg.source) : ["wikipedia", "wikinews", "tatoeba", "wikibooks", "wikivoyage", "wikiversity", "globalvoices", "osaka", "ia"].includes(pg.source) ? srcLabel(pg.source) : "texte de démo"} · page ${pg.pageIdx + 1}/${pg.pageCount}`),
         h("h1", { lang: "ja", text: pg.title })),
       h("div", { class: "row small" }, h("span", { class: "mute" }, "Temps : ", h("b", { id: "rTime", text: fmtDuration(session.ms) })), canSpeak() ? speakBtn(plain) : null, furiSel)),
     prog,
@@ -404,6 +415,7 @@ function attribution(pg) {
   if (pg.source === "tatoeba") return ["Phrases et traductions de Tatoeba, licence CC BY 2.0 FR · ", link("https://tatoeba.org/fr", "tatoeba.org")];
   if (pg.source === "wikinews") return ["Dépêche Wikinews (projet en lecture seule depuis 2026), licence CC BY 2.5 · ", link(pg.url, "article original et auteurs")];
   if (["wikibooks", "wikivoyage", "wikiversity", "globalvoices"].includes(pg.source)) return [`Texte de ${srcLabel(pg.source)}, mis en page pour la lecture · licence ${liteLicense(pg.source)} · `, link(pg.url, "texte original et auteurs")];
+  if (pg.source === "ia") return ["Texte original écrit par Claude (Anthropic) pour Vaibū, calibré par niveau"];
   if (pg.source === "osaka") return ["出典：大阪市ホームページ（", link(pg.url, pg.url), "）を加工して作成 · mise en page et furigana convertis pour la lecture · licence 政府標準利用規約 2.0 (compatible CC BY 4.0)"];
   if (/wikipedia\.org/.test(pg.url || "")) return ["Extrait de Wikipédia, mis en page pour la lecture · licence CC BY-SA 4.0 · ", link(pg.url, "article original et auteurs")];
   if (pg.source === "aozora") return [`${pg.license} · `, link(pg.url, "fiche Aozora Bunko")];

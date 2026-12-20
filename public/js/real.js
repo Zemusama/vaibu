@@ -41,8 +41,8 @@ export const realIndex = () => index;
 // Pas de profil lexical complet : des courbes de couverture précalculées selon θ, interpolées ici.
 let lite = null, liteGrid = null;
 const LITE_HOST = { wikipedia: "ja.wikipedia.org", wikinews: "ja.wikinews.org", wikibooks: "ja.wikibooks.org", wikivoyage: "ja.wikivoyage.org", wikiversity: "ja.wikiversity.org" };
-const LITE_LICENSE = { wikipedia: "CC BY-SA 4.0", wikinews: "CC BY 2.5", wikibooks: "CC BY-SA 4.0", wikivoyage: "CC BY-SA 4.0", wikiversity: "CC BY-SA 4.0", aozora: "Domaine public (Aozora Bunko)", globalvoices: "CC BY 3.0", osaka: "政府標準利用規約 2.0 (compatible CC BY 4.0)" };
-const LITE_AUTHOR = { wikipedia: "Wikipédia (contributeurs)", wikinews: "Wikinews (contributeurs)", wikibooks: "Wikibooks (contributeurs)", wikivoyage: "Wikivoyage (contributeurs)", wikiversity: "Wikiversity (contributeurs)", globalvoices: "Global Voices (auteurs et traducteurs bénévoles)", osaka: "Ville d'Osaka (大阪市)" };
+const LITE_LICENSE = { wikipedia: "CC BY-SA 4.0", wikinews: "CC BY 2.5", wikibooks: "CC BY-SA 4.0", wikivoyage: "CC BY-SA 4.0", wikiversity: "CC BY-SA 4.0", aozora: "Domaine public (Aozora Bunko)", globalvoices: "CC BY 3.0", osaka: "政府標準利用規約 2.0 (compatible CC BY 4.0)", ia: "Texte original écrit pour Vaibū" };
+const LITE_AUTHOR = { wikipedia: "Wikipédia (contributeurs)", wikinews: "Wikinews (contributeurs)", wikibooks: "Wikibooks (contributeurs)", wikivoyage: "Wikivoyage (contributeurs)", wikiversity: "Wikiversity (contributeurs)", globalvoices: "Global Voices (auteurs et traducteurs bénévoles)", osaka: "Ville d'Osaka (大阪市)", ia: "Claude (Anthropic), pour Vaibū" };
 let liteById = new Map();
 export const liteLicense = src => LITE_LICENSE[src];
 
@@ -81,7 +81,7 @@ export async function loadLite(b) {
     lite = j.items.map(([id, src, title, main, file, chars, links, need, cov, nps, gram, sent, parts, url, date, author, dfile]) => ({
       id, lite: true, i: 0, n: parts || 1, file, chars, need, cov, nps, gram, sent: sent || Math.max(1, chars / 45), rare: [0, 0], links, date: date || null, dfile: dfile || null,
       wk: { id, src, title, author: author || LITE_AUTHOR[src] || srcLabel(src), genre: main,
-        url: url || `https://${LITE_HOST[src]}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`, license: LITE_LICENSE[src] || "" }
+        url: url || (LITE_HOST[src] ? `https://${LITE_HOST[src]}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}` : ""), license: LITE_LICENSE[src] || "" }
     }));
     liteById = new Map(lite.map(s => [s.id, s]));
   } catch { lite = null; }
@@ -123,7 +123,7 @@ function decodeLz(lz) {
 }
 const RARE_RANK = 40000;
 
-const SRC_LABEL = { aozora: "Aozora Bunko", wikipedia: "Wikipédia", wikinews: "Wikinews", tatoeba: "Tatoeba", wikibooks: "Wikibooks", wikivoyage: "Wikivoyage", wikiversity: "Wikiversity", globalvoices: "Global Voices", osaka: "Ville d'Osaka · やさしい日本語" };
+const SRC_LABEL = { aozora: "Aozora Bunko", wikipedia: "Wikipédia", wikinews: "Wikinews", tatoeba: "Tatoeba", wikibooks: "Wikibooks", wikivoyage: "Wikivoyage", wikiversity: "Wikiversity", globalvoices: "Global Voices", osaka: "Ville d'Osaka · やさしい日本語", ia: "Textes originaux Vaibū (Claude)" };
 export const srcLabel = s => SRC_LABEL[s] || s;
 
 // Statistiques équivalentes à textStats() à partir du profil.
