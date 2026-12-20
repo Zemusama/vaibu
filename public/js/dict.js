@@ -32,12 +32,17 @@ async function getJSON(url, onBytes) {
 }
 
 export async function loadDict(base, onBytes) {
-  const [d, k] = await Promise.all([getJSON(base + "data/dict.json", onBytes), getJSON(base + "data/kanji.json")]);
-  initDict(d, k);
+  const [d, k, x] = await Promise.all([getJSON(base + "data/dict.json", onBytes), getJSON(base + "data/kanji.json"), getJSON(base + "data/extra-ranks.json").catch(() => ({}))]);
+  initDict(d, k, x);
 }
 
+// rangs de mots courants absents de JMdict sous cette forme (たこ焼き, 肉まん…), d'après une liste de sous-titres
+let extra = new Map();
+export const extraRank = w => extra.get(w);
+
 // Utilisable aussi hors navigateur (script de construction du corpus).
-export function initDict(d, k) {
+export function initDict(d, k, x) {
+  if (x) extra = new Map(Object.entries(x));
   entries = d.map(e => ({ id: e[0], k: e[1], r: e[2], s: e[3], rank: e[4], jlpt: e[5] || 0, uk: !!e[6] }));
   for (const e of entries) {
     for (const f of [...e.k, ...e.r]) {

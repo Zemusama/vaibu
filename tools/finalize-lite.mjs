@@ -4,6 +4,7 @@
 // définitifs de data/dict.json. L'app interpole ces courbes au θ de l'utilisateur.
 // Sortie : data/real/lite.json
 import fs from "node:fs";
+import { loadRanks } from "./ranks.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,7 +22,7 @@ for (const e of D) {
   const key = e[1].length && !e[6] ? e[1][0] : e[2][0];
   if (!rank.has(key) || rank.get(key) > e[4]) rank.set(key, e[4]);
 }
-const rk = key => rank.get(key) ?? 40000;
+const rk = loadRanks();
 
 function needFor(pairs, tok, target = 0.95) {
   let lo = Math.log(80), hi = Math.log(60000);

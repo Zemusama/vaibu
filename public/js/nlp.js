@@ -1,6 +1,6 @@
 // Analyse morphologique (kuromoji dans un worker) et découpage en tokens « lisibles ».
 import { kataToHira, isJapanese } from "./util.js";
-import { lookup, entryKey } from "./dict.js";
+import { lookup, entryKey, extraRank } from "./dict.js";
 
 let worker, readyP, seq = 0;
 const pending = new Map();
@@ -62,6 +62,8 @@ export function tokensFromRaw(raw) {
     if (pos === "名詞" && pd === "固有名詞") t.proper = true;
     if (pos !== "記号" && pos !== "助詞" && pos !== "助動詞" && pos !== "フィラー") {
       let ents = lookup(b, s, r);
+      // préfixe de politesse absent du dictionnaire (お客, お寺, ご飯 est déjà une entrée) : chercher le mot sans préfixe
+      if (!ents.length && /^[おご御]./.test(b)) ents = lookup(b.slice(1), s.slice(1), r.slice(1));
       if (!/[\u3400-\u9fff]/.test(b)) {
         // mot écrit en kana : ne garder que les entrées usuellement en kana, sauf mot de contenu assez long
         const kanaEnts = ents.filter(e => e.uk || !e.k.length);
@@ -69,7 +71,7 @@ export function tokensFromRaw(raw) {
       }
       if (ents.length) { t.entries = ents.slice(0, 4); t.entry = ents[0]; t.key = entryKey(ents[0]); }
       else t.key = b;
-      t.rank = t.entry ? t.entry.rank : 40000;
+      t.rank = t.entry ? t.entry.rank : (extraRank(b) ?? 40000);
     }
     tokens.push(t);
     sentences[sent] += s;

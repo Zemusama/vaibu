@@ -7,6 +7,8 @@
 //  - data/real/bk-<tag>-NNN.json : détail par partie (lemmes et nombres), chargé à l'ouverture d'un livre
 // Usage : node build-books.mjs --part 0/2 --tag 4   (et --part 1/2 --tag 5 en parallèle)
 import fs from "node:fs";
+import { loadRanks } from "./ranks.mjs";
+const RK = loadRanks();
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -114,7 +116,7 @@ for (let k = 0; k < works.length && n < limit; k++) {
     for (const [key, c] of lem) {
       total.set(key, (total.get(key) || 0) + c);
       let ki = keyIdx.get(key);
-      if (ki === undefined) { ki = keys.length; keyIdx.set(key, ki); keys.push([key, rank.get(key) ?? 40000]); }
+      if (ki === undefined) { ki = keys.length; keyIdx.set(key, ki); keys.push([key, RK(key)]); }
       flat.push(ki, c);
     }
     parts.push([ptok, psent, plain.length, gram, flat]);
