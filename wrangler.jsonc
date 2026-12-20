@@ -1,6 +1,7 @@
 {
-  // Site statique servi par Cloudflare Workers (assets) : tout le contenu de ./public
+  // Site statique (./public) + petit Worker (worker.js) pour le relais jpdb
   "name": "vaibu",
+  "main": "worker.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./public" }
+  "assets": { "directory": "./public", "binding": "ASSETS" }
 }

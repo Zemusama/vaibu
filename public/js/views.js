@@ -8,6 +8,7 @@ import { reviewQueue, review, preview, Rating, retrievability, ensureCard, dueWo
 import { allEntries, allKanji, entryKey, lookup, kanjiInfo } from "./dict.js";
 import { createTest, profilePrior, applyProfile, Q_DEFAULT, CAN_DO, loadPseudo, currentQ, fmtRange } from "./level.js";
 import { syncWaniKani, applyWaniKaniWords, WK_CONSOLE_SNIPPET } from "./wk.js";
+import { readAnkiPackage, cleanField, applyImported, ankiConnectDecks, ankiConnectRead, jpdbDecks, jpdbRead } from "./anki.js";
 import { analyze, paginate } from "./nlp.js";
 import { getSample } from "./gen.js";
 import { realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed } from "./real.js";
@@ -388,16 +389,120 @@ function profileForm(q, onChange) {
 }
 
 function wordListSection() {
-  const ta = h("textarea", { placeholder: "食べる\n学校\n勉強\n… (un mot par ligne, ou la première colonne d'un export Anki)", style: "min-height:100px", "aria-label": "Liste de mots connus" });
-  const msg = h("p", { class: "small mute", text: "Tu as un deck Anki ou une liste jpdb ? Colle les mots que tu connais : ils seront marqués comme acquis." });
-  return h("div", { style: "margin-top:18px" }, h("h3", { text: "Liste de mots (Anki, jpdb, etc.)" }), msg, ta,
+  return h("div", { style: "margin-top:18px" }, ankiFileSection(), ankiConnectSection(), jpdbSection(), pasteListSection());
+}
+
+// liste collée à la main (repli)
+function pasteListSection() {
+  const ta = h("textarea", { placeholder: "食べる\n学校\n勉強\n… (un mot par ligne, ou la première colonne d'un export)", style: "min-height:100px", "aria-label": "Liste de mots connus" });
+  const msg = h("p", { class: "small mute", text: "Une liste de n'importe quelle source : les mots collés sont marqués comme acquis." });
+  return h("details", { style: "margin-top:14px" }, h("summary", { text: "Coller une liste de mots" }), msg, ta,
     h("button", { class: "btn alt", style: "margin-top:8px", onclick: () => {
       const words = [...new Set(ta.value.split(/\r?\n/).map(l => l.split(/[\t,;]/)[0].replace(/<[^>]*>/g, "").replace(/[〜～\s]/g, "")).filter(w => w && /[\u3040-\u30ff\u3400-\u9fff]/.test(w)))];
-      let n = 0;
-      for (const w0 of words) { const x = word(w0, true); if (x.s !== "known") { x.s = "known"; x.src = "import"; n++; touchWord(w0); } }
-      msg.textContent = `${fmtInt(words.length)} mots lus, ${fmtInt(n)} nouveaux marqués comme acquis.`;
+      const r = applyImported(words.map(w => ({ w, state: "known" })), { src: "import" });
+      msg.textContent = `${fmtInt(words.length)} mots lus, ${fmtInt(r.added)} nouveaux marqués comme acquis.`;
       ta.value = "";
     } }, "Importer la liste"));
+}
+
+const IVL_OPTS = [["21", "cartes mûres seulement (intervalle ≥ 21 jours, recommandé)"], ["7", "intervalle ≥ 7 jours"], ["1", "toute carte déjà révisée"], ["all", "tous les mots, même jamais étudiés"]];
+function ivlSelect(id, def = "21") { return h("select", { id }, IVL_OPTS.map(([v, l]) => h("option", { value: v, selected: v === def, text: l }))); }
+const ivlOpts = v => v === "all" ? { allKnown: true } : { minIvl: +v };
+
+function ankiFileSection() {
+  const msg = h("p", { class: "small mute", text: "Exporte ton deck depuis Anki (Fichier → Exporter → « Paquet de cartes Anki (.apkg) », en cochant « Inclure la planification »), ou utilise une sauvegarde .colpkg. Le fichier est lu dans ton navigateur et n'est envoyé nulle part." });
+  const out = h("div", { class: "grid", style: "gap:10px;margin-top:8px" });
+  const file = h("input", { type: "file", accept: ".apkg,.colpkg", "aria-label": "Fichier Anki .apkg ou .colpkg" });
+  file.addEventListener("change", async () => {
+    const f = file.files[0]; if (!f) return;
+    out.replaceChildren(h("p", { class: "small", text: "Lecture…" }));
+    try {
+      const pkg = await readAnkiPackage(f, m => { out.firstChild.textContent = m; });
+      const sel = h("select", { id: "ankiIvl" }, IVL_OPTS.map(([v, l]) => h("option", { value: v, selected: v === (pkg.hasSched ? "21" : "all"), text: l })));
+      const blocks = pkg.models.filter(m => m.notes.length).map(m => {
+        const chk = h("input", { type: "checkbox", checked: m.notes.length >= 20, style: "width:18px;height:18px" });
+        const fsel = h("select", { "aria-label": "Champ contenant le mot" }, m.fields.map((n, i) => h("option", { value: i, selected: i === m.field, text: n })));
+        const prev = h("span", { class: "small mute" });
+        const showPrev = () => { prev.textContent = "ex. : " + m.notes.map(n => cleanField(n.f[+fsel.value])).filter(Boolean).slice(0, 6).join("、"); };
+        fsel.onchange = showPrev; showPrev();
+        return { m, chk, fsel, el: h("div", { class: "card", style: "padding:10px 12px" },
+          h("label", { style: "display:flex;gap:8px;align-items:center" }, chk, h("b", { text: `${m.name}` }), h("span", { class: "small mute", text: ` · ${fmtInt(m.notes.length)} notes` })),
+          h("label", { class: "f small", style: "margin-top:6px" }, "Champ du mot japonais", fsel), prev) };
+      });
+      const res = h("p", { class: "small", role: "status" });
+      out.replaceChildren(
+        h("p", { class: "small", text: `${fmtInt(pkg.nNotes)} notes trouvées${pkg.hasSched ? ", avec ton historique de révision" : " (pas d'historique de révision : choisis « tous les mots » si tu connais ce deck)"}.` }),
+        ...blocks.map(b => b.el),
+        h("label", { class: "f" }, "Marquer comme acquis", sel),
+        h("button", { class: "btn alt", onclick: () => {
+          const rows = [];
+          for (const b of blocks) if (b.chk.checked) for (const n of b.m.notes) if (n.st !== "suspended") rows.push({ w: cleanField(n.f[+b.fsel.value]), ivl: n.ivl });
+          const r = applyImported(rows, { src: "anki", ...ivlOpts(sel.value) });
+          res.textContent = `${fmtInt(r.known)} mots retenus comme acquis, dont ${fmtInt(r.added)} nouveaux pour Vaibū.`;
+        } }, "Importer"), res);
+    } catch (e) { out.replaceChildren(h("p", { class: "small", text: "Impossible de lire ce fichier : " + e.message })); }
+  });
+  return h("div", {}, h("h3", { text: "Anki : fichier .apkg / .colpkg" }), msg, file, out);
+}
+
+function ankiConnectSection() {
+  const origin = location.origin;
+  const out = h("div", { class: "grid", style: "gap:10px;margin-top:8px" });
+  const go = h("button", { class: "btn", onclick: async () => {
+    out.replaceChildren(h("p", { class: "small", text: "Connexion à Anki…" }));
+    try {
+      const decks = (await ankiConnectDecks()).sort();
+      const dsel = h("select", { "aria-label": "Deck Anki" }, decks.map(d => h("option", { value: d, text: d })));
+      const ivl = ivlSelect("acIvl");
+      const res = h("p", { class: "small", role: "status" });
+      out.replaceChildren(h("label", { class: "f" }, "Deck", dsel), h("label", { class: "f" }, "Marquer comme acquis", ivl),
+        h("button", { class: "btn alt", onclick: async () => {
+          try {
+            const r0 = await ankiConnectRead(dsel.value, m => { res.textContent = m; });
+            const fname = r0.names[r0.field];
+            const rows = r0.rows.filter(c => c.queue !== -1).map(c => ({ w: cleanField(c.fields[fname]?.value), ivl: c.ivl }));
+            const r = applyImported(rows, { src: "anki", ...ivlOpts(ivl.value) });
+            res.textContent = `Champ utilisé : « ${fname} ». ${fmtInt(r.known)} mots retenus comme acquis, dont ${fmtInt(r.added)} nouveaux.`;
+          } catch (e) { res.textContent = "Erreur : " + e.message; }
+        } }, "Importer ce deck"), res);
+    } catch (e) {
+      out.replaceChildren(h("p", { class: "small", text: "Anki ne répond pas. Vérifie qu'Anki est ouvert sur cet ordinateur avec l'extension AnkiConnect, que ce site est autorisé (étapes ci-dessus) et que le navigateur a reçu l'accès au réseau local s'il l'a demandé." }));
+    }
+  } }, "Se connecter à Anki");
+  return h("div", { style: "margin-top:18px" }, h("h3", { text: "Anki en direct (AnkiConnect)" }),
+    h("p", { class: "small mute", text: "Sur ordinateur, avec Anki ouvert : Vaibū lit tes decks et l'état de tes cartes, sans export. À refaire quand tu veux pour mettre à jour." }),
+    h("details", {}, h("summary", { class: "small", text: "Installation (une seule fois)" }),
+      h("ol", { class: "small" },
+        h("li", { text: "Dans Anki : Outils → Modules complémentaires → Obtenir des modules, code 2055492159 (AnkiConnect), puis redémarre Anki." }),
+        h("li", {}, "Outils → Modules complémentaires → AnkiConnect → Configuration : ajoute ", h("code", { text: `"${origin}"` }), " dans la liste ", h("code", { text: "webCorsOriginList" }), ", puis redémarre Anki."),
+        h("li", { text: "Au premier essai, le navigateur peut demander d'autoriser l'accès aux appareils du réseau local : accepte." }))),
+    go, out);
+}
+
+function jpdbSection() {
+  const key = h("input", { type: "password", id: "jpdbKey", placeholder: "Clé API jpdb (Settings → API key)", autocomplete: "off", "aria-label": "Clé API jpdb" });
+  const out = h("div", { class: "grid", style: "gap:8px;margin-top:8px" });
+  const go = h("button", { class: "btn", onclick: async () => {
+    const k = key.value.trim(); if (!k) return;
+    out.replaceChildren(h("p", { class: "small", text: "Connexion à jpdb…" }));
+    try {
+      const decks = await jpdbDecks(k);
+      const boxes = decks.map(d => ({ d, c: h("input", { type: "checkbox", checked: true, style: "width:18px;height:18px" }) }));
+      const res = h("p", { class: "small", role: "status" });
+      out.replaceChildren(...boxes.map(b => h("label", { style: "display:flex;gap:8px;align-items:center;font-size:14px" }, b.c, h("span", { text: `${b.d.name} · ${fmtInt(b.d.n || 0)} mots` }))),
+        h("button", { class: "btn alt", onclick: async () => {
+          try {
+            const rows = await jpdbRead(k, boxes.filter(b => b.c.checked).map(b => b.d.id), m => { res.textContent = m; });
+            const r = applyImported(rows, { src: "jpdb" });
+            res.textContent = `${fmtInt(rows.length)} mots lus, ${fmtInt(r.known)} connus sur jpdb, dont ${fmtInt(r.added)} nouveaux pour Vaibū.`;
+            key.value = "";
+          } catch (e) { res.textContent = "Erreur : " + e.message; }
+        } }, "Importer les mots connus"), res);
+    } catch (e) { out.replaceChildren(h("p", { class: "small", text: "Erreur : " + e.message + (location.hostname.endsWith("claude.ai") || location.hostname.includes("claudeusercontent") ? " (fonctionne uniquement sur le site vaibu.zer0mune.workers.dev)" : "") })); }
+  } }, "Lister mes decks");
+  return h("div", { style: "margin-top:18px" }, h("h3", { text: "jpdb.io" }),
+    h("p", { class: "small mute", text: "Les mots que jpdb considère comme connus (état « known » ou « never forget ») dans les decks choisis sont marqués comme acquis. La clé n'est pas enregistrée." }),
+    h("div", { class: "row" }, key, go), out);
 }
 
 async function accessible(box) {
