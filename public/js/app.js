@@ -52,6 +52,13 @@ async function boot() {
     return;
   }
   addEventListener("hashchange", route);
+  // un clic sur le logo ou sur l'onglet de la page déjà affichée recharge la vue (sinon le hash ne change pas et rien ne se passe)
+  document.addEventListener("click", e => {
+    const a = e.target.closest?.("a.logo, nav.tabs a");
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const target = a.getAttribute("href");
+    if (target && target === (location.hash || "#lire")) { e.preventDefault(); route(); scrollTo({ top: 0 }); }
+  });
   route();
   // corpus réel puis phrases Tatoeba en arrière-plan : l'app est utilisable tout de suite
   const idle = () => ["#lire", "#bibliotheque", "#niveau", ""].includes(location.hash) && !currentSession();
