@@ -1,0 +1,6 @@
+{
+  // Site statique servi par Cloudflare Workers (assets) : tout le contenu de ./public
+  "name": "vaibu",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" }
+}
