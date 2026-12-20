@@ -8114,16 +8114,33 @@ BrowserDictionaryLoader.prototype = Object.create(DictionaryLoader.prototype);
  * @param {BrowserDictionaryLoader~onLoad} callback Callback function
  */
 BrowserDictionaryLoader.prototype.loadArrayBuffer = function (url, callback) {
-    // Vaibu patch: dictionary files are shipped as base64 text (url + ".txt")
-    fetch(url + ".txt").then(function (r) {
-        if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
-        return r.text();
-    }).then(function (b64) {
-        var bin = atob(b64.trim());
-        var u8 = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-        var out = (u8[0] === 0x1f && u8[1] === 0x8b) ? new zlib.Zlib.Gunzip(u8).decompress() : u8;
-        if (typeof self !== "undefined" && self.__kuromojiProgress) self.__kuromojiProgress(url, b64.length);
+    // Vaibu patch: binary .dat.gz first (own site); fall back to base64 text (url + ".txt", artifact hosting)
+    function gunzip(u8) {
+        if (!(u8[0] === 0x1f && u8[1] === 0x8b)) return Promise.resolve(u8);
+        if (typeof DecompressionStream !== "undefined") {
+            return new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+        }
+        return Promise.resolve(new zlib.Zlib.Gunzip(u8).decompress());
+    }
+    function fromB64() {
+        return fetch(url + ".txt").then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status + " " + url);
+            return r.text();
+        }).then(function (b64) {
+            var bin = atob(b64.trim());
+            var u8 = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            return u8;
+        });
+    }
+    fetch(url).then(function (r) {
+        var ct = r.headers.get("content-type") || "";
+        if (!r.ok || /text\/html/.test(ct)) return fromB64();
+        return r.arrayBuffer().then(function (b) { return new Uint8Array(b); });
+    }).catch(fromB64).then(function (u8) {
+        if (typeof self !== "undefined" && self.__kuromojiProgress) self.__kuromojiProgress(url, u8.length);
+        return gunzip(u8);
+    }).then(function (out) {
         callback(null, out.buffer);
     }).catch(function (err) { callback(err, null); });
 };

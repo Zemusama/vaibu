@@ -57,7 +57,9 @@ for (const f of files) {
     // [id, source, titre, catégorie, fichier, nb caractères, liens entrants, vocabulaire nécessaire, couverture‰[], nouveautés/phrase×100[], grammaire[], nb de phrases, nb d'extraits, url, date]
     // URL stockée seulement si elle ne se déduit pas du titre (sites autres que Wikipédia / Wikinews)
     const derivable = p.src === "wikipedia" || p.src === "wikinews";
-    items.push([p.id, p.src, p.title, p.main, p.file, p.chars, p.links, needFor(pairs, p.tok), cov, nps, p.gram, p.sent, p.parts || 1, derivable ? 0 : p.url, p.date || 0]);
+    const it = [p.id, p.src, p.title, p.main, p.file, p.chars, p.links, needFor(pairs, p.tok), cov, nps, p.gram, p.sent, p.parts || 1, derivable ? 0 : p.url, p.date || 0];
+    if (p.src === "aozora") it.push(p.author || "", p.dfile || 0); // livres entiers : auteur, fichier de détail par partie
+    items.push(it);
   }
 }
 const out = { v: 1, built: new Date().toISOString(), grid: GRID, items };

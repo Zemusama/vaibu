@@ -62,10 +62,8 @@ async function boot() {
   route();
   // corpus réel puis phrases Tatoeba en arrière-plan : l'app est utilisable tout de suite
   const idle = () => ["#lire", "#bibliotheque", "#niveau", ""].includes(location.hash) && !currentSession();
-  loadRealIndex(BASE).then(ix => {
-    if (ix && idle()) route();
-    return loadLite(BASE);
-  }).then(l => {
+  // (l'ancien index détaillé des œuvres Aozora est remplacé par le catalogue des livres entiers, dans le corpus léger)
+  loadLite(BASE).then(l => {
     if (l && idle()) route();
     return loadSentences();
   }).then(s => { if (s && idle()) route(); });

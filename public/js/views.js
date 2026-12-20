@@ -11,7 +11,7 @@ import { syncWaniKani, applyWaniKaniWords, WK_CONSOLE_SNIPPET } from "./wk.js";
 import { readAnkiPackage, cleanField, applyImported, ankiConnectDecks, ankiConnectRead, jpdbDecks, jpdbRead } from "./anki.js";
 import { analyze, paginate } from "./nlp.js";
 import { getSample } from "./gen.js";
-import { realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks } from "./real.js";
+import { realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
 
 const ent = key => lookup(key, key, "")[0];
 const gloss1 = e => e?.s?.[0]?.[1] || "";
@@ -662,16 +662,16 @@ export async function viewBibliotheque(view) {
 
 // Livres entiers : œuvres Aozora classées sur l'ensemble du texte, à lire du début à la fin.
 function booksSection(view) {
-  if (!realIndex()) return "";
+  if (!bookWorks().length) return "";
   const box = h("div", { class: "grid g2", style: "gap:10px" });
   let sort = "fit", genre = "all", q = "", shown = 12, len = "all";
   const more = h("button", { class: "btn ghost", style: "margin-top:10px", onclick: () => { shown += 12; draw(); } }, "Afficher plus");
   const pageChars = () => state.settings.pageChars || 450;
   const draw = () => {
     const target = targetCoverage();
-    let rows = bookWorks().filter(({ w }) => (genre === "all" || w.genre === genre) && (!q || w.title.includes(q) || w.author.includes(q)))
-      .map(x => ({ ...x, st: bookStats(x.i) }))
-      .filter(r => { const p = r.st.chars / pageChars(); return len === "all" || (len === "short" ? p <= 15 : len === "mid" ? p > 15 && p <= 60 : p > 60); });
+    let rows = bookWorks().filter(b => (genre === "all" || b.wk.genre === genre) && (!q || b.wk.title.includes(q) || b.wk.author.includes(q)))
+      .map(b => ({ b, st: bookStats(b) }))
+      .filter(r => { const p = r.st.chars / pageChars(); return len === "all" || (len === "short" ? p <= 15 : len === "mid" ? p > 15 && p <= 60 : len === "long" ? p > 60 && p <= 300 : p > 300); });
     if (sort === "fit") rows.sort((a, b) => Math.abs(a.st.coverage - target) - Math.abs(b.st.coverage - target));
     else if (sort === "easy") rows.sort((a, b) => b.st.coverage - a.st.coverage);
     else if (sort === "short") rows.sort((a, b) => a.st.chars - b.st.chars);
@@ -681,12 +681,12 @@ function booksSection(view) {
     if (!rows.length) box.append(h("p", { class: "mute", text: "Aucun livre ne correspond." }));
   };
   const sel = (label, opts, fn) => h("select", { "aria-label": label, onchange: e => { fn(e.target.value); shown = 12; draw(); } }, opts.map(([v, l]) => h("option", { value: v, text: l })));
-  const genres = [...new Set(bookWorks().map(x => x.w.genre))];
+  const genres = [...new Set(bookWorks().map(b => b.wk.genre))];
   const sec = h("section", { class: "sect" }, h("h2", { text: "Livres entiers" }),
-    h("p", { class: "small mute", text: `${fmtInt(bookWorks().length)} œuvres d'Aozora Bunko (domaine public), à lire du début à la fin. La difficulté est calculée sur tout le livre ; ta progression est gardée d'une session à l'autre.` }),
+    h("p", { class: "small mute", text: `${fmtInt(bookWorks().length)} œuvres d'Aozora Bunko (domaine public), à lire du début à la fin. La difficulté est calculée sur tout le livre ; « Difficulté par partie » montre comment elle évolue au fil du texte, avec les mots que tu connais. Ta progression est gardée d'une session à l'autre.` }),
     h("div", { class: "row", style: "margin-bottom:10px" },
       sel("Tri", [["fit", "Les mieux adaptés à mon niveau"], ["easy", "Les plus faciles"], ["short", "Les plus courts"], ["long", "Les plus longs"]], v => { sort = v; }),
-      sel("Longueur", [["all", "Toutes longueurs"], ["short", "Courts (≤ 15 pages)"], ["mid", "Moyens (15 à 60 pages)"], ["long", "Longs (> 60 pages)"]], v => { len = v; }),
+      sel("Longueur", [["all", "Toutes longueurs"], ["short", "Courts (≤ 15 pages)"], ["mid", "Moyens (15 à 60 pages)"], ["long", "Longs (60 à 300 pages)"], ["xl", "Très longs (> 300 pages)"]], v => { len = v; }),
       sel("Genre", [["all", "Tous les genres"], ...genres.map(g => [g, g])], v => { genre = v; }),
       h("input", { type: "text", placeholder: "Titre ou auteur", "aria-label": "Chercher un livre", oninput: debounce(e => { q = e.target.value.trim(); shown = 12; draw(); }, 300) })),
     box, more);
@@ -695,19 +695,44 @@ function booksSection(view) {
 }
 
 function bookRow(r, view) {
-  const { w, st } = r;
-  const n = st.parts.length;
+  const { b, st } = r;
+  const w = b.wk, n = b.n;
   const prog = state.workProgress?.[w.id];
   const next = prog ? Math.min(prog.next, n - 1) : 0;
   const done = prog && prog.next >= n;
-  const pages = Math.max(1, Math.round(st.chars / (state.settings.pageChars || 450)));
-  const start = seg => { location.hash = "#lire"; startSession(document.getElementById("app"), { textId: seg.id, n: state.settings.pagesPerSession }); };
+  const pc = state.settings.pageChars || 450;
+  const pages = Math.max(1, Math.round(st.chars / pc));
+  const start = k => { location.hash = "#lire"; startSession(document.getElementById("app"), { textId: k ? `${w.id}~${k}` : w.id, n: state.settings.pagesPerSession }); };
+  const curveBox = h("div");
+  const showCurve = async () => {
+    curveBox.replaceChildren(h("p", { class: "small mute", text: "Calcul…" }));
+    await loadBookDetail(w.id);
+    const c = bookCurve(w.id);
+    if (!c) { curveBox.replaceChildren(h("p", { class: "small mute", text: "Détail indisponible." })); return; }
+    const target = targetCoverage();
+    let at = 0;
+    curveBox.replaceChildren(
+      h("div", { style: "display:flex;align-items:flex-end;gap:2px;height:56px;margin-top:8px", "aria-label": "Couverture par partie" },
+        ...c.map((x, i) => {
+          const hgt = Math.max(4, Math.round((x.coverage - 0.7) / 0.3 * 56));
+          const col = x.coverage >= target ? "var(--ai)" : x.coverage >= target - 0.04 ? "#c9a227" : "var(--shu)";
+          return h("div", { title: `Partie ${i + 1} : ${pct(x.coverage)} connus, ${x.fresh} mots nouveaux`, style: `flex:1;min-width:2px;height:${Math.min(56, hgt)}px;background:${col};border-radius:2px;opacity:${i < next ? 0.45 : 1}` });
+        })),
+      h("p", { class: "small mute", text: (() => {
+        const first = c.slice(0, Math.max(1, Math.ceil(c.length / 4))), last = c.slice(-Math.max(1, Math.ceil(c.length / 4)));
+        const avg = a => a.reduce((s, x) => s + x.coverage, 0) / a.length;
+        const fresh = c.reduce((s, x) => s + x.fresh, 0);
+        return `Début : ${pct(avg(first))} connus · fin : ${pct(avg(last))} · ${fmtInt(fresh)} mots nouveaux en tout, dont ${fmtInt(c.slice(0, Math.ceil(c.length / 4)).reduce((s, x) => s + x.fresh, 0))} dans le premier quart. Bleu : à ton niveau · jaune : un peu dense · rouge : difficile.`;
+      })() }));
+  };
   return h("div", { class: "rt" },
     h("div", {}, h("h3", { lang: "ja", text: w.title }),
-      h("div", { class: "small mute", text: `${w.author} · ${w.genre} · ≈ ${fmtInt(pages)} pages · ${pct(st.coverage)} connus en moyenne · ${fmtInt(st.newWords)} mots nouveaux sur tout le livre${prog ? (done ? " · terminé" : ` · en cours (partie ${next + 1}/${n})`) : ""}` })),
+      h("div", { class: "small mute", text: `${w.author} · ${w.genre} · ≈ ${fmtInt(pages)} pages · ${pct(st.coverage)} connus en moyenne · ≈ ${fmtInt(st.newWords)} mots nouveaux sur tout le livre${prog ? (done ? " · terminé" : ` · en cours (partie ${next + 1}/${n})`) : ""}` }),
+      n > 1 ? h("button", { class: "chip", style: "margin-top:6px", onclick: e => { e.target.remove(); showCurve(); } }, "Difficulté par partie") : null,
+      curveBox),
     h("div", { class: "row", style: "gap:6px" },
-      prog && !done ? h("button", { class: "btn alt", onclick: () => start(st.parts[next]) }, "Reprendre") : null,
-      h("button", { class: prog && !done ? "btn ghost" : "btn alt", onclick: () => start(st.parts[0]) }, prog ? "Recommencer" : "Commencer")));
+      prog && !done ? h("button", { class: "btn alt", onclick: () => start(next) }, "Reprendre") : null,
+      h("button", { class: prog && !done ? "btn ghost" : "btn alt", onclick: () => start(0) }, prog ? "Recommencer" : "Commencer")));
 }
 
 function realSection(view) {

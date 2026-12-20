@@ -41,7 +41,7 @@ export const realIndex = () => index;
 // Pas de profil lexical complet : des courbes de couverture précalculées selon θ, interpolées ici.
 let lite = null, liteGrid = null;
 const LITE_HOST = { wikipedia: "ja.wikipedia.org", wikinews: "ja.wikinews.org", wikibooks: "ja.wikibooks.org", wikivoyage: "ja.wikivoyage.org", wikiversity: "ja.wikiversity.org" };
-const LITE_LICENSE = { wikipedia: "CC BY-SA 4.0", wikinews: "CC BY 2.5", wikibooks: "CC BY-SA 4.0", wikivoyage: "CC BY-SA 4.0", wikiversity: "CC BY-SA 4.0", globalvoices: "CC BY 3.0", osaka: "政府標準利用規約 2.0 (compatible CC BY 4.0)" };
+const LITE_LICENSE = { wikipedia: "CC BY-SA 4.0", wikinews: "CC BY 2.5", wikibooks: "CC BY-SA 4.0", wikivoyage: "CC BY-SA 4.0", wikiversity: "CC BY-SA 4.0", aozora: "Domaine public (Aozora Bunko)", globalvoices: "CC BY 3.0", osaka: "政府標準利用規約 2.0 (compatible CC BY 4.0)" };
 const LITE_AUTHOR = { wikipedia: "Wikipédia (contributeurs)", wikinews: "Wikinews (contributeurs)", wikibooks: "Wikibooks (contributeurs)", wikivoyage: "Wikivoyage (contributeurs)", wikiversity: "Wikiversity (contributeurs)", globalvoices: "Global Voices (auteurs et traducteurs bénévoles)", osaka: "Ville d'Osaka (大阪市)" };
 let liteById = new Map();
 export const liteLicense = src => LITE_LICENSE[src];
@@ -57,6 +57,8 @@ export function findSeg(id) {
   const [b, k] = String(id).split("~");
   const base = liteById.get(b);
   if (base) return liteSeg(base, +(k || 0));
+  const old = /^(az\d+)-(\d+)$/.exec(id); // anciens identifiants de parties d'œuvres Aozora
+  if (old && liteById.get(old[1])) return liteSeg(liteById.get(old[1]), +old[2]);
   return index?.segs.find(s => s.id === id) || null;
 }
 // k-ième extrait d'une œuvre (Aozora) ou d'un article long (corpus léger).
@@ -76,9 +78,9 @@ export async function loadLite(b) {
   try {
     const j = await getJson(b + "data/real/lite.json");
     liteGrid = j.grid.map(Math.log);
-    lite = j.items.map(([id, src, title, main, file, chars, links, need, cov, nps, gram, sent, parts, url, date]) => ({
-      id, lite: true, i: 0, n: parts || 1, file, chars, need, cov, nps, gram, sent: sent || Math.max(1, chars / 45), rare: [0, 0], links, date: date || null,
-      wk: { id, src, title, author: LITE_AUTHOR[src] || srcLabel(src), genre: main,
+    lite = j.items.map(([id, src, title, main, file, chars, links, need, cov, nps, gram, sent, parts, url, date, author, dfile]) => ({
+      id, lite: true, i: 0, n: parts || 1, file, chars, need, cov, nps, gram, sent: sent || Math.max(1, chars / 45), rare: [0, 0], links, date: date || null, dfile: dfile || null,
+      wk: { id, src, title, author: author || LITE_AUTHOR[src] || srcLabel(src), genre: main,
         url: url || `https://${LITE_HOST[src]}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`, license: LITE_LICENSE[src] || "" }
     }));
     liteById = new Map(lite.map(s => [s.id, s]));
@@ -126,7 +128,10 @@ export const srcLabel = s => SRC_LABEL[s] || s;
 
 // Statistiques équivalentes à textStats() à partir du profil.
 export function segStats(seg) {
-  if (seg.lite) return liteStats(seg);
+  if (seg.lite) {
+    const d = seg.dfile && details.get(seg.id.split("~")[0]);
+    return d ? partStats(d, seg.i) : liteStats(seg);
+  }
   const lem = seg.lem;
   let unknown = 0, uniqUnknown = 0;
   const due = [];
@@ -183,6 +188,7 @@ export async function segText(seg) {
 // Objet « texte » compatible avec le lecteur.
 export async function segAsText(seg) {
   const w = work(seg);
+  if (seg.dfile) await loadBookDetail(w.id).catch(() => null); // livre : difficulté exacte de chaque partie
   return {
     id: seg.id, workId: seg.n > 1 ? w.id : null, segIndex: seg.i, segCount: seg.n,
     title: seg.n > 1 ? `${w.title}（${seg.i + 1}/${seg.n}）` : w.title,
@@ -300,31 +306,54 @@ export function vocabNeeded(pairs, tok, target = 0.95) {
 
 
 // ---------------- Livres entiers (Aozora) ----------------
-// Difficulté d'une œuvre complète : on fusionne les lemmes de toutes ses parties.
-let bookCache = { theta: null, n: 0, map: new Map() };
-export function bookStats(wIdx) {
-  const th = state.profile.theta, nw = Object.keys(state.words).length;
-  if (bookCache.theta !== th || bookCache.n !== nw) bookCache = { theta: th, n: nw, map: new Map() };
-  if (bookCache.map.has(wIdx)) return bookCache.map.get(wIdx);
-  const parts = index.segs.filter(sg => sg.w === wIdx).sort((a, b) => a.i - b.i);
-  const counts = new Map();
-  let tok = 0, chars = 0, rareT = 0, rareU = 0, minCov = 1;
-  for (const sg of parts) {
-    tok += sg.tok; chars += sg.chars || 0; rareT += sg.rare[0]; rareU += sg.rare[1];
-    for (let i = 0; i < sg.lem.length; i += 2) counts.set(sg.lem[i], (counts.get(sg.lem[i]) || 0) + sg.lem[i + 1]);
-    minCov = Math.min(minCov, segStats(sg).coverage);
-  }
+// Catalogue : courbe de couverture calculée sur l'œuvre entière (corpus léger).
+// Détail par partie (lemmes et nombres) chargé à la demande : difficulté exacte de chaque partie
+// avec les mots que l'utilisateur connaît vraiment.
+const details = new Map(), detailFiles = new Map();
+export async function loadBookDetail(id) {
+  if (details.has(id)) return details.get(id);
+  const b = liteById.get(id);
+  if (!b?.dfile) return null;
+  if (!detailFiles.has(b.dfile)) detailFiles.set(b.dfile, getJson(base + "data/real/" + b.dfile.replace(/\.json$/, "") + ".json").catch(() => null));
+  const all = await detailFiles.get(b.dfile);
+  const d = all?.[id] || null;
+  if (d) details.set(id, d);
+  return d;
+}
+export const hasBookDetail = id => details.has(id);
+function partStats(d, i) {
+  const [tok, sent, chars, gram, flat] = d.parts[Math.min(i, d.parts.length - 1)];
   let unknown = 0, uniq = 0;
-  for (const [li, c] of counts) {
-    const [key, rank] = index.lemmas[li];
+  for (let k = 0; k < flat.length; k += 2) {
+    const [key, rank] = d.keys[flat[k]];
     const p = pKnown({ key, rank });
-    unknown += c * (1 - p);
+    unknown += flat[k + 1] * (1 - p);
     if (p < 0.5) uniq++;
   }
-  const pr = pPrior(RARE_RANK);
-  unknown += rareT * (1 - pr); if (pr < 0.5) uniq += rareU;
-  const r = { parts, coverage: 1 - unknown / Math.max(1, tok), newWords: uniq, chars, minCov };
-  bookCache.map.set(wIdx, r);
-  return r;
+  const userLvl = userJlpt() ?? 6;
+  const grammar = gram.map(g => ({ lvl: GRAMMAR[g][0], name: GRAMMAR[g][1] }));
+  return { coverage: 1 - unknown / Math.max(1, tok), newPerSentence: uniq / Math.max(1, sent), unknownCount: uniq, dueWords: [], grammar, hardGrammar: grammar.filter(g => g.lvl < userLvl), chars };
 }
-export const bookWorks = () => (index?.works || []).map((w, i) => ({ w, i })).filter(x => x.w.src === "aozora");
+// Difficulté de chaque partie et nouveautés cumulées (un mot nouveau n'est compté qu'à sa première apparition).
+export function bookCurve(id) {
+  const d = details.get(id);
+  if (!d) return null;
+  const seen = new Set();
+  return d.parts.map((pt, i) => {
+    const st = partStats(d, i);
+    let fresh = 0;
+    for (let k = 0; k < pt[4].length; k += 2) {
+      const ki = pt[4][k];
+      if (seen.has(ki)) continue;
+      seen.add(ki);
+      const [key, rank] = d.keys[ki];
+      if (pKnown({ key, rank }) < 0.5) fresh++;
+    }
+    return { coverage: st.coverage, fresh, chars: pt[2] };
+  });
+}
+export const bookWorks = () => (lite || []).filter(s => s.wk.src === "aozora");
+export function bookStats(b) {
+  const lt = Math.log(state.profile.theta);
+  return { coverage: interp(b.cov, lt) / 1000, newWords: Math.round(interp(b.nps, lt) / 100 * b.sent), chars: b.chars, n: b.n };
+}
