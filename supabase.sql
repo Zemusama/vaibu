@@ -18,3 +18,7 @@ create policy "modifier ses données" on public.vaibu_docs
   for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "supprimer ses données" on public.vaibu_docs
   for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- Accès à la table via l API pour les utilisateurs connectés (filtré ensuite par les règles ci-dessus)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.vaibu_docs to authenticated;
