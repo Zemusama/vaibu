@@ -44,6 +44,8 @@ for (const f of files) {
     if (!line) continue;
     const p = JSON.parse(line);
     if (p.src === "wikipedia" && EXCL.has(p.title)) { dropped++; continue; }
+    // Global Voices : pages dont le contenu est surtout une vidéo, un podcast ou des images (texte trop court)
+    if (p.src === "globalvoices" && (p.chars < 500 || /Global Voices Show/i.test(p.title))) { dropped++; continue; }
     const pairs = p.lem.map(([key, c]) => [rk(key), c]);
     const cov = [], nps = [];
     for (const th of GRID) {
