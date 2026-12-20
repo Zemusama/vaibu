@@ -1,0 +1,13 @@
+{
+  "name": "vaibu-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "corpus": "node build-corpus.mjs"
+  },
+  "dependencies": {
+    "fflate": "0.8.2", "seek-bzip": "2.0.0",
+    "kuromoji": "0.1.2",
+    "seek-bzip": "^2.0.0"
+  }
+}
