@@ -11,7 +11,7 @@ import { syncWaniKani, applyWaniKaniWords, WK_CONSOLE_SNIPPET } from "./wk.js";
 import { readAnkiPackage, cleanField, applyImported, ankiConnectDecks, ankiConnectRead, jpdbDecks, jpdbRead } from "./anki.js";
 import { analyze, paginate } from "./nlp.js";
 import { getSample } from "./gen.js";
-import { realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed } from "./real.js";
+import { realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks } from "./real.js";
 
 const ent = key => lookup(key, key, "")[0];
 const gloss1 = e => e?.s?.[0]?.[1] || "";
@@ -646,6 +646,7 @@ export async function viewBibliotheque(view) {
   view.replaceChildren(
     h("h1", { style: "font-size:38px", text: "Bibliothèque" }),
     h("p", { class: "mute", style: "max-width:70ch", text: "Des textes réels et libres : œuvres du domaine public (Aozora Bunko) et articles de Wikipédia, classés selon leur difficulté pour toi. Tu peux aussi importer tes propres textes (copier-coller, .txt, .epub ou un article Wikipédia) : Vaibū mesure leur difficulté et liste les mots à préparer." }),
+    booksSection(view),
     realSection(view),
     h("section", { class: "card sect" }, h("h2", { text: "Importer un texte" }),
       h("div", { class: "grid", style: "gap:10px" }, title, ta, h("div", { class: "row" }, file, addBtn), status,
@@ -657,6 +658,56 @@ export async function viewBibliotheque(view) {
   const ranked = await rankTexts(corpus);
   ranked.sort((a, b) => b.t.level - a.t.level);
   list.replaceChildren(...ranked.map(r => textRow(r, view)));
+}
+
+// Livres entiers : œuvres Aozora classées sur l'ensemble du texte, à lire du début à la fin.
+function booksSection(view) {
+  if (!realIndex()) return "";
+  const box = h("div", { class: "grid g2", style: "gap:10px" });
+  let sort = "fit", genre = "all", q = "", shown = 12, len = "all";
+  const more = h("button", { class: "btn ghost", style: "margin-top:10px", onclick: () => { shown += 12; draw(); } }, "Afficher plus");
+  const pageChars = () => state.settings.pageChars || 450;
+  const draw = () => {
+    const target = targetCoverage();
+    let rows = bookWorks().filter(({ w }) => (genre === "all" || w.genre === genre) && (!q || w.title.includes(q) || w.author.includes(q)))
+      .map(x => ({ ...x, st: bookStats(x.i) }))
+      .filter(r => { const p = r.st.chars / pageChars(); return len === "all" || (len === "short" ? p <= 15 : len === "mid" ? p > 15 && p <= 60 : p > 60); });
+    if (sort === "fit") rows.sort((a, b) => Math.abs(a.st.coverage - target) - Math.abs(b.st.coverage - target));
+    else if (sort === "easy") rows.sort((a, b) => b.st.coverage - a.st.coverage);
+    else if (sort === "short") rows.sort((a, b) => a.st.chars - b.st.chars);
+    else rows.sort((a, b) => b.st.chars - a.st.chars);
+    box.replaceChildren(...rows.slice(0, shown).map(r => bookRow(r, view)));
+    more.hidden = rows.length <= shown;
+    if (!rows.length) box.append(h("p", { class: "mute", text: "Aucun livre ne correspond." }));
+  };
+  const sel = (label, opts, fn) => h("select", { "aria-label": label, onchange: e => { fn(e.target.value); shown = 12; draw(); } }, opts.map(([v, l]) => h("option", { value: v, text: l })));
+  const genres = [...new Set(bookWorks().map(x => x.w.genre))];
+  const sec = h("section", { class: "sect" }, h("h2", { text: "Livres entiers" }),
+    h("p", { class: "small mute", text: `${fmtInt(bookWorks().length)} œuvres d'Aozora Bunko (domaine public), à lire du début à la fin. La difficulté est calculée sur tout le livre ; ta progression est gardée d'une session à l'autre.` }),
+    h("div", { class: "row", style: "margin-bottom:10px" },
+      sel("Tri", [["fit", "Les mieux adaptés à mon niveau"], ["easy", "Les plus faciles"], ["short", "Les plus courts"], ["long", "Les plus longs"]], v => { sort = v; }),
+      sel("Longueur", [["all", "Toutes longueurs"], ["short", "Courts (≤ 15 pages)"], ["mid", "Moyens (15 à 60 pages)"], ["long", "Longs (> 60 pages)"]], v => { len = v; }),
+      sel("Genre", [["all", "Tous les genres"], ...genres.map(g => [g, g])], v => { genre = v; }),
+      h("input", { type: "text", placeholder: "Titre ou auteur", "aria-label": "Chercher un livre", oninput: debounce(e => { q = e.target.value.trim(); shown = 12; draw(); }, 300) })),
+    box, more);
+  draw();
+  return sec;
+}
+
+function bookRow(r, view) {
+  const { w, st } = r;
+  const n = st.parts.length;
+  const prog = state.workProgress?.[w.id];
+  const next = prog ? Math.min(prog.next, n - 1) : 0;
+  const done = prog && prog.next >= n;
+  const pages = Math.max(1, Math.round(st.chars / (state.settings.pageChars || 450)));
+  const start = seg => { location.hash = "#lire"; startSession(document.getElementById("app"), { textId: seg.id, n: state.settings.pagesPerSession }); };
+  return h("div", { class: "rt" },
+    h("div", {}, h("h3", { lang: "ja", text: w.title }),
+      h("div", { class: "small mute", text: `${w.author} · ${w.genre} · ≈ ${fmtInt(pages)} pages · ${pct(st.coverage)} connus en moyenne · ${fmtInt(st.newWords)} mots nouveaux sur tout le livre${prog ? (done ? " · terminé" : ` · en cours (partie ${next + 1}/${n})`) : ""}` })),
+    h("div", { class: "row", style: "gap:6px" },
+      prog && !done ? h("button", { class: "btn alt", onclick: () => start(st.parts[next]) }, "Reprendre") : null,
+      h("button", { class: prog && !done ? "btn ghost" : "btn alt", onclick: () => start(st.parts[0]) }, prog ? "Recommencer" : "Commencer")));
 }
 
 function realSection(view) {

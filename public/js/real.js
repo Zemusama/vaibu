@@ -297,3 +297,34 @@ export function vocabNeeded(pairs, tok, target = 0.95) {
   }
   return Math.exp(hi);
 }
+
+
+// ---------------- Livres entiers (Aozora) ----------------
+// Difficulté d'une œuvre complète : on fusionne les lemmes de toutes ses parties.
+let bookCache = { theta: null, n: 0, map: new Map() };
+export function bookStats(wIdx) {
+  const th = state.profile.theta, nw = Object.keys(state.words).length;
+  if (bookCache.theta !== th || bookCache.n !== nw) bookCache = { theta: th, n: nw, map: new Map() };
+  if (bookCache.map.has(wIdx)) return bookCache.map.get(wIdx);
+  const parts = index.segs.filter(sg => sg.w === wIdx).sort((a, b) => a.i - b.i);
+  const counts = new Map();
+  let tok = 0, chars = 0, rareT = 0, rareU = 0, minCov = 1;
+  for (const sg of parts) {
+    tok += sg.tok; chars += sg.chars || 0; rareT += sg.rare[0]; rareU += sg.rare[1];
+    for (let i = 0; i < sg.lem.length; i += 2) counts.set(sg.lem[i], (counts.get(sg.lem[i]) || 0) + sg.lem[i + 1]);
+    minCov = Math.min(minCov, segStats(sg).coverage);
+  }
+  let unknown = 0, uniq = 0;
+  for (const [li, c] of counts) {
+    const [key, rank] = index.lemmas[li];
+    const p = pKnown({ key, rank });
+    unknown += c * (1 - p);
+    if (p < 0.5) uniq++;
+  }
+  const pr = pPrior(RARE_RANK);
+  unknown += rareT * (1 - pr); if (pr < 0.5) uniq += rareU;
+  const r = { parts, coverage: 1 - unknown / Math.max(1, tok), newWords: uniq, chars, minCov };
+  bookCache.map.set(wIdx, r);
+  return r;
+}
+export const bookWorks = () => (index?.works || []).map((w, i) => ({ w, i })).filter(x => x.w.src === "aozora");
