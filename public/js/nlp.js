@@ -37,6 +37,7 @@ const CONTENT_POS = new Set(["名詞", "動詞", "形容詞", "副詞", "連体�
 const EXCLUDED_DETAIL = new Set(["数", "固有名詞", "非自立", "接尾", "代名詞_", "特殊"]);
 
 const cache = new Map();
+const POT = { え: "う", け: "く", げ: "ぐ", せ: "す", て: "つ", ね: "ぬ", べ: "ぶ", め: "む", れ: "る" };
 
 // Retourne { tokens, sentences } ; chaque token : surface, lecture (hiragana), forme de base, clé, entrée JMdict.
 export async function analyze(text) {
@@ -64,6 +65,11 @@ export function tokensFromRaw(raw) {
       let ents = lookup(b, s, r);
       // préfixe de politesse absent du dictionnaire (お客, お寺, ご飯 est déjà une entrée) : chercher le mot sans préfixe
       if (!ents.length && /^[おご御]./.test(b)) ents = lookup(b.slice(1), s.slice(1), r.slice(1));
+      // forme potentielle d'un verbe godan donnée comme verbe à part par le découpeur (払える, 会える, 作れる) : verbe de base
+      if (!ents.length && POT[b.slice(-2, -1)] && b.endsWith("る") && [...b].length >= 3) {
+        const base = b.slice(0, -2) + POT[b.slice(-2, -1)];
+        ents = lookup(base, base, "").filter(e => /^v5/.test(e.s?.[0]?.[0] || ""));
+      }
       if (!/[\u3400-\u9fff]/.test(b)) {
         // mot écrit en kana : ne garder que les entrées usuellement en kana, sauf mot de contenu assez long
         const kanaEnts = ents.filter(e => e.uk || !e.k.length);

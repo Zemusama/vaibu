@@ -31,6 +31,10 @@ for (const e of D) {
   const nr = Math.round(best * F);
   if (nr < e[4]) { e[4] = Math.max(nr, 1); changed++; }
 }
+// plafonds « manuels débutants » (tools/everyday-ranks.json)
+const EV = JSON.parse(fs.readFileSync(path.join(HERE, "everyday-ranks.json"), "utf8")); delete EV._doc;
+const evUsed = new Set();
+for (const e of D) for (const f of [...e[1], ...e[2]]) if (EV[f] && (e[1].includes(f) || !e[1].length || e[6])) { if (EV[f] < e[4]) { e[4] = EV[f]; changed++; } evUsed.add(f); }
 fs.writeFileSync(path.join(ROOT, "data/dict.json"), JSON.stringify(D));
 // mots hors JMdict (formes composées) fréquents dans les sous-titres
 const extra = {};
@@ -40,5 +44,6 @@ for (const [w, r] of sub) {
   if (/^[おご御]/.test(w) && known.has(w.slice(1))) continue;
   extra[w] = Math.round(r * F);
 }
+for (const [w, r] of Object.entries(EV)) if (!evUsed.has(w)) extra[w] = Math.min(extra[w] ?? Infinity, r);
 fs.writeFileSync(path.join(ROOT, "data/extra-ranks.json"), JSON.stringify(extra));
 console.log(`rangs abaissés : ${changed} / ${D.length} · mots hors dictionnaire : ${Object.keys(extra).length}`);

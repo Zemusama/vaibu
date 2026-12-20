@@ -65,7 +65,7 @@ for (const { f, src } of inputs) {
     const a = JSON.parse(line);
     // tout l'article est conservé ; seul le premier extrait sert à estimer la difficulté
     a.text = cleanText(a.text, src);
-    if (a.text.length < 300) continue;
+    if (a.text.length < (src === "ia" ? 120 : 300)) continue;
     const pieces = segment(a.text);
     a.text = pieces[0];
     const an = analyze(stripRuby(a.text)); // furigana d'auteur (｜base《lecture》) gardés dans le texte, retirés pour l'analyse
@@ -78,7 +78,7 @@ for (const { f, src } of inputs) {
       lem.set(t.key, (lem.get(t.key) || 0) + 1);
     }
     for (const [key, c] of lem) { const x = counts.get(key) || [0, 0]; x[0] += c; x[1]++; counts.set(key, x); }
-    const PFX = { wikipedia: "wq", wikinews: "wm", wikibooks: "wb", wikivoyage: "wv", wikiversity: "wu", globalvoices: "gv", gov: "go", osaka: "os" };
+    const PFX = { wikipedia: "wq", wikinews: "wm", wikibooks: "wb", wikivoyage: "wv", wikiversity: "wu", globalvoices: "gv", gov: "go", osaka: "os", ia: "ia" };
     const id = `${PFX[src] || "x" + src.slice(0, 3)}${T()}-${n}`;
     const rd = jreadability(an);
     prof.write(JSON.stringify({
