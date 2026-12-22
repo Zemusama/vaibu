@@ -99,7 +99,7 @@ export async function viewLire(view) {
         sentencesReady() ? h("p", { class: "small", style: "opacity:.75;margin-top:10px", text: state.profile.theta < 1500 ? "Conseillé à ton niveau : les « Phrases i+1 », des phrases réelles avec une seule nouveauté chacune. Peu de textes réels sont encore à ta portée." : "Phrases i+1 : des phrases réelles avec une seule nouveauté chacune." }) : null),
       h("section", { class: "card" },
         h("h2", { text: "Ton niveau estimé" }),
-        h("div", { class: "grid g2", style: "gap:10px" },
+        h("div", { class: "grid", style: "gap:10px;grid-template-columns:1fr 1fr" },
           kpi(fmtInt(state.profile.theta), "mots connus (estimation)"),
           kpi(jlptLabel(lvl), "équivalent JLPT (vocabulaire)")),
         h("p", { class: "small mute", style: "margin-top:12px" }, state.profile.placementDone ? "L'estimation s'affine à chaque page : chaque mot lu sans recherche, ou recherché, est une observation." : "Estimation provisoire. ",

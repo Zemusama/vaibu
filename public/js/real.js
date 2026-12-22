@@ -213,11 +213,11 @@ export function markProgress(t, finishedSegment) {
 
 // ---------------- Phrases Tatoeba ----------------
 // items : [id, japonais, français, anglais, nb de tokens, ...paires (lemme, nombre)]
-let sentP = null, sents = null, byLemma = null;
+let sentP = null, sents = null, byLemma = null, sentLem = null; // sentLem : [clé, rang] propre au fichier de phrases
 export function loadSentences() {
   if (!sentP) sentP = getJson(base + "data/real/sentences.json").catch(() => null).then(j => {
-    if (!j || !index) return null;
-    sents = j.items;
+    if (!j?.lemmas) return null;
+    sentLem = j.lemmas; sents = j.items;
     byLemma = new Map();
     sents.forEach((s, si) => { for (let i = 5; i < s.length; i += 2) { const l = s[i]; if (!byLemma.has(l)) byLemma.set(l, []); byLemma.get(l).push(si); } });
     return sents;
@@ -240,7 +240,7 @@ export function pickSentences(n = 15) {
     if (seenRecently[s[0]] && Date.now() - seenRecently[s[0]] < 30 * 864e5) continue;
     let unknown = null, nUnk = 0, due = null, minP = 1;
     for (const l of lemOf(s)) {
-      const [key, rank] = index.lemmas[l];
+      const [key, rank] = sentLem[l];
       const p = pKnown({ key, rank });
       const w = state.words[key];
       if (w?.s === "learn") { due = l; continue; }
@@ -251,12 +251,12 @@ export function pickSentences(n = 15) {
     if (nUnk > 1 || minP < 0.6) continue;
     const target = nUnk === 1 ? unknown : due;
     if (target == null) continue;
-    const rank = index.lemmas[target][1];
+    const rank = sentLem[target][1];
     cands.push({ s, target, score: (due != null && nUnk === 0 ? 3 : 0) - Math.log(rank + 10) + Math.random() * 0.8 });
   }
   cands.sort((a, b) => b.score - a.score);
   const used = new Set(), out = [];
-  for (const c of cands) { if (out.length >= n) break; if (used.has(c.target)) continue; used.add(c.target); out.push({ ...asObj(c.s), target: index.lemmas[c.target][0] }); }
+  for (const c of cands) { if (out.length >= n) break; if (used.has(c.target)) continue; used.add(c.target); out.push({ ...asObj(c.s), target: sentLem[c.target][0] }); }
   return out;
 }
 export function markSentencesSeen(list) {
@@ -268,20 +268,20 @@ export function markSentencesSeen(list) {
 
 // Exemples pour le dictionnaire : les phrases les plus faciles contenant le mot.
 export function examplesFor(key, n = 2) {
-  if (!sents || !index) return [];
+  if (!sents) return [];
   const li = lemmaIndexOf(key);
   if (li == null) return [];
   const ids = byLemma.get(li) || [];
   return ids.slice(0, 200).map(si => {
     const s = sents[si];
     let unk = 0;
-    for (const l of lemOf(s)) { const [k, r] = index.lemmas[l]; if (k !== key && pKnown({ key: k, rank: r }) < 0.5) unk++; }
+    for (const l of lemOf(s)) { const [k, r] = sentLem[l]; if (k !== key && pKnown({ key: k, rank: r }) < 0.5) unk++; }
     return { s, unk };
   }).sort((a, b) => a.unk - b.unk || a.s[1].length - b.s[1].length).slice(0, n).map(x => asObj(x.s));
 }
 let lemmaMap = null;
 function lemmaIndexOf(key) {
-  if (!lemmaMap) { lemmaMap = new Map(); index.lemmas.forEach(([k], i) => lemmaMap.set(k, i)); }
+  if (!lemmaMap) { lemmaMap = new Map(); sentLem.forEach(([k], i) => lemmaMap.set(k, i)); }
   return lemmaMap.get(key);
 }
 
