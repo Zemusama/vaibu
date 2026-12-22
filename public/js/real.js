@@ -42,6 +42,11 @@ export const realIndex = () => index;
 let lite = null, liteGrid = null;
 const LITE_HOST = { wikipedia: "ja.wikipedia.org", wikinews: "ja.wikinews.org", wikibooks: "ja.wikibooks.org", wikivoyage: "ja.wikivoyage.org", wikiversity: "ja.wikiversity.org" };
 const LITE_LICENSE = { wikipedia: "CC BY-SA 4.0", wikinews: "CC BY 2.5", wikibooks: "CC BY-SA 4.0", wikivoyage: "CC BY-SA 4.0", wikiversity: "CC BY-SA 4.0", aozora: "Domaine public (Aozora Bunko)", globalvoices: "CC BY 3.0", osaka: "政府標準利用規約 2.0 (compatible CC BY 4.0)", ia: "Texte original écrit pour Vaibū" };
+// Centres d'intérêt : une lettre par texte (tools/build-themes.py), libellés affichés.
+export const THEMES = [["a", "Histoires et romans"], ["b", "Mystère, SF, fantastique"], ["c", "Essais et journaux"], ["d", "Manga, anime, jeux"], ["e", "Cinéma, musique, arts"], ["f", "Sport"], ["g", "Histoire"], ["h", "Sciences et tech"], ["i", "Nature et animaux"], ["j", "Voyage et lieux"], ["k", "Cuisine"], ["l", "Société et actualité"], ["m", "Langue et vie quotidienne"], ["n", "Santé"], ["o", "Mythes et religions"]];
+const THEME_LABEL = Object.fromEntries(THEMES);
+export const themeLabel = t => THEME_LABEL[t] || "";
+export const segTheme = seg => work(seg).theme || "a";
 const LITE_AUTHOR = { wikipedia: "Wikipédia (contributeurs)", wikinews: "Wikinews (contributeurs)", wikibooks: "Wikibooks (contributeurs)", wikivoyage: "Wikivoyage (contributeurs)", wikiversity: "Wikiversity (contributeurs)", globalvoices: "Global Voices (auteurs et traducteurs bénévoles)", osaka: "Ville d'Osaka (大阪市)", ia: "Claude (Anthropic), pour Vaibū" };
 let liteById = new Map();
 export const liteLicense = src => LITE_LICENSE[src];
@@ -78,9 +83,9 @@ export async function loadLite(b) {
   try {
     const j = await getJson(b + "data/real/lite.json");
     liteGrid = j.grid.map(Math.log);
-    lite = j.items.map(([id, src, title, main, file, chars, links, need, cov, nps, gram, sent, parts, url, date, author, dfile]) => ({
+    lite = j.items.map(([id, src, title, main, file, chars, links, need, cov, nps, gram, sent, parts, url, date, author, dfile], k) => ({
       id, lite: true, i: 0, n: parts || 1, file, chars, need, cov, nps, gram, sent: sent || Math.max(1, chars / 45), rare: [0, 0], links, date: date || null, dfile: dfile || null,
-      wk: { id, src, title, author: author || LITE_AUTHOR[src] || srcLabel(src), genre: main,
+      wk: { id, src, title, theme: j.themes?.[k] || "a", author: author || LITE_AUTHOR[src] || srcLabel(src), genre: main,
         url: url || (LITE_HOST[src] ? `https://${LITE_HOST[src]}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}` : ""), license: LITE_LICENSE[src] || "" }
     }));
     liteById = new Map(lite.map(s => [s.id, s]));

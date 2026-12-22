@@ -9,7 +9,7 @@ import { kanjiInfo, entryKey, POS_FR } from "./dict.js";
 import { generatePage, getSample } from "./gen.js";
 import { bunproLink } from "./grammar.js";
 import { parseRuby, stripRuby } from "./ruby.js";
-import { realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
+import { segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
 
 export let corpus = [];
 export const setCorpus = c => { corpus = c; };
@@ -31,11 +31,15 @@ export async function rankTexts(list) {
   return out.sort((a, b) => b.fit - a.fit);
 }
 
+// Équivaut à ~7 points de couverture : un sujet choisi passe devant, sans imposer un texte beaucoup trop dur.
+const INTEREST_BONUS = 8;
+
 // Pool unifié : segments de textes réels (profils précalculés) + textes de démo.
 // Les textes réels passent devant à adéquation égale ; une œuvre entamée reçoit un bonus.
 export async function rankedPool({ includeDemo = true, includeRead = false, only = null } = {}) {
   const out = [];
   const now = Date.now();
+  const want = new Set(state.settings.interests || []); // centres d'intérêt choisis : ces textes passent devant
   const src = { aozora: true, wikipedia: true, wikinews: true, demo: true, ...state.settings.sources };
   if (realAvailable()) {
     for (const seg of candidates({ includeRead })) {
@@ -44,7 +48,7 @@ export async function rankedPool({ includeDemo = true, includeRead = false, only
       if (!includeRead && rt?.done && now - rt.ts < 60 * 864e5) continue;
       const st = segStats(seg);
       const inProgress = state.workProgress?.[work(seg).id] ? 4 : 0;
-      out.push({ kind: "real", seg, st, fit: fitScore(st) + inProgress });
+      out.push({ kind: "real", seg, st, fit: fitScore(st) + inProgress + (want.size && want.has(segTheme(seg)) ? INTEREST_BONUS : 0) });
     }
   }
   if (includeDemo && !only && src.demo !== false) for (const r of await rankTexts(corpus)) {

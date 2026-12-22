@@ -1,6 +1,7 @@
 // Analyse morphologique (kuromoji dans un worker) et découpage en tokens « lisibles ».
 import { kataToHira, isJapanese } from "./util.js";
 import { lookup, entryKey, extraRank } from "./dict.js";
+import { fixReadings } from "./readings.js";
 
 let worker, readyP, seq = 0;
 const pending = new Map();
@@ -44,6 +45,11 @@ export async function analyze(text) {
   if (cache.has(text)) return cache.get(text);
   await readyP;
   const res = tokensFromRaw(await tokenizeRaw(text));
+  res.tokens = fixReadings(res.tokens);
+  for (const t of res.tokens) if (t.whole) { // 一人, 二十歳, 三日… : réunis en un seul mot, consultable s'il est au dictionnaire
+    const e = lookup(t.s, t.s, t.r).filter(x => x.r.includes(t.r));
+    if (e.length) { t.entries = e.slice(0, 4); t.entry = e[0]; t.key = entryKey(e[0]); t.rank = e[0].rank; }
+  }
   cache.set(text, res);
   return res;
 }
