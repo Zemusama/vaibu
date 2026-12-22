@@ -10,16 +10,26 @@ const shards = new Map();
 
 // Les fichiers du corpus sont stockés compressés (gzip + base64, « .gz.txt ») pour tenir dans
 // la limite d'hébergement ; repli sur le .json brut en local.
+// Version des données : change à chaque déploiement (deploy.sh), pour ne jamais mélanger un vieux catalogue en cache et des textes récents.
+export const DATA_V = "202612222352";
+async function gunzipJson(u) {
+  if (typeof DecompressionStream !== "undefined") {
+    try { return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); } catch {}
+  }
+  const { gunzipSync } = await import("../vendor/fflate-0.8.2.mjs"); // navigateurs sans décompression intégrée
+  return JSON.parse(new TextDecoder().decode(gunzipSync(u)));
+}
 export async function getJson(url) {
-  try {
-    const r = await fetch(url + ".gz.txt");
-    if (r.ok && typeof DecompressionStream !== "undefined") {
+  for (let k = 0; k < 3; k++) { // réseau instable : trois essais
+    try {
+      const r = await fetch(`${url}.gz.txt?v=${DATA_V}`);
+      if (r.status === 404) break;
+      if (!r.ok) throw new Error("HTTP " + r.status);
       const bin = atob((await r.text()).trim()), u = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-      const ds = new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"));
-      return JSON.parse(await new Response(ds).text());
-    }
-  } catch {}
+      return await gunzipJson(u);
+    } catch { await new Promise(r => setTimeout(r, 800 * (k + 1))); }
+  }
   const r = await fetch(url);
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
@@ -78,8 +88,10 @@ export function nextSegOf(seg) {
   if (!seg || seg.i + 1 >= seg.n) return null;
   return seg.lite ? liteSeg(liteById.get(seg.id.split("~")[0]), seg.i + 1) : findSegOfWork(work(seg).id, seg.i + 1);
 }
+let liteState = "loading"; // loading | ok | err
+export const corpusState = () => liteState;
 export async function loadLite(b) {
-  base = base || b;
+  base = base || b; liteState = "loading";
   try {
     const j = await getJson(b + "data/real/lite.json");
     liteGrid = j.grid.map(Math.log);
@@ -89,7 +101,8 @@ export async function loadLite(b) {
         url: url || (LITE_HOST[src] ? `https://${LITE_HOST[src]}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}` : ""), license: LITE_LICENSE[src] || "" }
     }));
     liteById = new Map(lite.map(s => [s.id, s]));
-  } catch { lite = null; }
+    liteState = "ok";
+  } catch (e) { console.error("corpus", e); lite = null; liteState = "err"; }
   return lite;
 }
 export const realAvailable = () => !!(index || lite);

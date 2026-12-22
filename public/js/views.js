@@ -11,7 +11,7 @@ import { syncWaniKani, applyWaniKaniWords, WK_CONSOLE_SNIPPET } from "./wk.js";
 import { readAnkiPackage, cleanField, applyImported, ankiConnectDecks, ankiConnectRead, jpdbDecks, jpdbRead } from "./anki.js";
 import { analyze, paginate } from "./nlp.js";
 import { getSample } from "./gen.js";
-import { THEMES, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
+import { corpusState, THEMES, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
 
 const ent = key => lookup(key, key, "")[0];
 const gloss1 = e => e?.s?.[0]?.[1] || "";
@@ -62,7 +62,7 @@ export async function viewLire(view) {
   const drawRec = async () => {
     const ranked = await rankedPool();
     rec.replaceChildren(...ranked.slice(0, 4).map(r => textRow(r, view)));
-    if (!realAvailable()) rec.append(h("p", { class: "small mute", text: "Corpus de textes réels pas encore installé : seuls les textes de démo sont proposés." }));
+    if (!realAvailable()) rec.append(corpusNotice());
   };
   const chosen = () => new Set(state.settings.interests || []);
   const themeNote = h("p", { class: "small mute", role: "status", style: "margin:8px 0 0" });
@@ -661,7 +661,8 @@ export async function viewBibliotheque(view) {
 
   view.replaceChildren(
     h("h1", { style: "font-size:38px", text: "Bibliothèque" }),
-    h("p", { class: "mute", style: "max-width:70ch", text: "Des textes réels et libres : œuvres du domaine public (Aozora Bunko) et articles de Wikipédia, classés selon leur difficulté pour toi. Tu peux aussi importer tes propres textes (copier-coller, .txt, .epub ou un article Wikipédia) : Vaibū mesure leur difficulté et liste les mots à préparer." }),
+    h("p", { class: "mute", style: "max-width:70ch", text: "Des textes courts écrits pour l'appli, des livres entiers du domaine public et des articles libres, tous classés selon leur difficulté pour toi. Tu peux aussi importer tes propres textes (copier-coller, .txt, .epub ou un article Wikipédia) : Vaibū mesure leur difficulté et liste les mots à préparer." }),
+    realSection(view, "ia"),
     booksSection(view),
     realSection(view),
     h("section", { class: "card sect" }, h("h2", { text: "Importer un texte" }),
@@ -669,8 +670,9 @@ export async function viewBibliotheque(view) {
         h("p", { class: "small mute", text: "Les textes importés restent dans ce navigateur (non synchronisés). N'importe que des textes que tu as le droit d'utiliser." }),
         wikiImport(() => drawLib()))),
     h("section", { class: "sect" }, h("h2", { text: "Mes textes" }), libBox),
-    h("section", { class: "sect" }, h("h2", { text: "Textes de démo" }), h("p", { class: "small mute", text: "20 courts textes écrits par Claude pour tester l'app, du N5 au N1. Utiles surtout aux débutants, pour qui peu de textes réels conviennent." }), list));
+    realAvailable() ? "" : h("section", { class: "sect" }, h("h2", { text: "Textes de démo" }), h("p", { class: "small mute", text: "20 courts textes écrits par Claude pour tester l'app, du N5 au N1. Utiles surtout aux débutants, pour qui peu de textes réels conviennent." }), list));
   drawLib();
+  if (realAvailable()) return; // les démos ne servent que tant que le catalogue n'est pas chargé
   const ranked = await rankTexts(corpus);
   ranked.sort((a, b) => b.t.level - a.t.level);
   list.replaceChildren(...ranked.map(r => textRow(r, view)));
@@ -751,14 +753,24 @@ function bookRow(r, view) {
       h("button", { class: prog && !done ? "btn ghost" : "btn alt", onclick: () => start(0) }, prog ? "Recommencer" : "Commencer")));
 }
 
-function realSection(view) {
-  if (!realAvailable()) return h("section", { class: "card sect" }, h("h2", { text: "Textes réels" }),
-    h("p", { class: "mute", text: "Le corpus de textes réels n'est pas encore installé dans cette version. Il se construit avec tools/build-corpus.mjs (voir README)." }));
+// Tant que le catalogue n'est pas là : dire s'il arrive ou s'il a échoué, au lieu de ne montrer que les démos.
+function corpusNotice() {
+  if (corpusState() !== "err") return h("p", { class: "mute", role: "status", text: "Chargement du catalogue de textes (4 Mo)… Les autres textes arrivent dans quelques secondes." });
+  return h("div", { role: "alert" }, h("p", { text: "Le catalogue de textes n'a pas pu être téléchargé. Seuls les 20 textes de démo sont disponibles pour l'instant." }),
+    h("button", { class: "btn", onclick: () => dispatchEvent(new Event("vaibu:retry")) }, "Réessayer"));
+}
+
+// mode "ia" : textes écrits pour Vaibū ; mode "real" : tout le reste
+function realSection(view, mode = "real") {
+  const ia = mode === "ia";
+  if (!realAvailable()) return ia ? h("section", { class: "card sect" }, h("h2", { text: "Catalogue de textes" }), corpusNotice()) : "";
   const ri = realIndex();
-  const segs = allSegs(), works = allWorks();
+  const segs = allSegs().filter(s => (work(s).src === "ia") === ia), works = allWorks().filter(w => (w.src === "ia") === ia);
+  const STEP = ia ? 12 : 40;
   const box = h("div", { class: "grid g2", style: "gap:10px" });
-  let src = "all", q = "", band = "fit", shown = 40, theme = "all";
-  const more = h("button", { class: "btn ghost", style: "margin-top:10px", onclick: () => { shown += 40; draw(); } }, "Afficher plus");
+  const nRes = h("p", { class: "small mute", role: "status", style: "margin:0 0 10px" });
+  let src = "all", q = "", band = "fit", shown = STEP, theme = "all";
+  const more = h("button", { class: "btn ghost", style: "margin-top:10px", onclick: () => { shown += STEP; draw(); } }, "Afficher plus");
   const draw = () => {
     let rows = segs.filter(s => s.i === 0 || (state.workProgress?.[work(s).id]?.next === s.i));
     rows = rows.filter(s => { const w = work(s); return (src === "all" || w.src === src || w.genre === src) && (theme === "all" || segTheme(s) === theme) && (!q || w.title.includes(q) || w.author.includes(q) || (w.genre || "").includes(q)); })
@@ -770,18 +782,28 @@ function realSection(view) {
     else rows.sort((a, b) => (b.seg.links || 0) - (a.seg.links || 0));
     box.replaceChildren(...rows.slice(0, shown).map(r => textRow(r, view)));
     more.hidden = rows.length <= shown;
+    nRes.textContent = `${fmtInt(rows.length)} texte${rows.length > 1 ? "s" : ""} · ${fmtInt(Math.min(shown, rows.length))} affiché${Math.min(shown, rows.length) > 1 ? "s" : ""}`;
     if (!rows.length) box.append(h("p", { class: "mute", text: "Aucun texte ne correspond." }));
   };
   const genres = [...new Set(works.filter(w => w.src === "aozora").map(w => w.genre))];
-  const sel = (label, opts, fn) => h("select", { "aria-label": label, onchange: e => { fn(e.target.value); shown = 40; draw(); } }, opts.map(([v, l]) => h("option", { value: v, text: l })));
+  const sel = (label, opts, fn) => h("select", { "aria-label": label, onchange: e => { fn(e.target.value); shown = STEP; draw(); } }, opts.map(([v, l]) => h("option", { value: v, text: l })));
   const cnt = s => works.filter(w => w.src === s).length;
+  const search = h("input", { type: "text", placeholder: ia ? "Chercher un titre (ex. 猫, 月)" : "Titre, auteur ou thème (ex. 寿司, 猫, 宇宙)", "aria-label": ia ? "Chercher un texte Vaibū" : "Chercher un titre, un auteur ou un thème", oninput: debounce(e => { q = e.target.value.trim(); shown = STEP; draw(); }, 300) });
+  const present = new Set(works.map(w => w.theme));
+  const topic = sel("Sujet", [["all", "Tous les sujets"], ...THEMES.filter(([k]) => present.has(k))], v => { theme = v; });
+  const order = sel("Tri", [["fit", "Les mieux adaptés à mon niveau"], ["easy", "Les plus faciles"], ["hard", "Les plus difficiles"], ...(ia ? [] : [["popular", "Les sujets les plus connus"]])], v => { band = v; });
+  if (ia) {
+    const sec = h("section", { class: "sect", id: "textes-vaibu" }, h("h2", { text: `Écrits pour Vaibū (${fmtInt(works.length)} textes)` }),
+      h("p", { class: "small mute", text: "Histoires, articles, dialogues et essais courts écrits par Claude, du niveau débutant au N1. C'est ici que tu trouveras le plus de choix avant 3 000 mots connus." }),
+      h("div", { class: "row", style: "margin-bottom:10px" }, topic, order, search), nRes, box, more);
+    draw();
+    return sec;
+  }
   const sec = h("section", { class: "sect" }, h("h2", { text: "Textes réels" }),
-    h("p", { class: "small mute", text: `${fmtInt(cnt("aozora"))} œuvres d'Aozora Bunko (domaine public), ${fmtInt(cnt("wikipedia"))} articles de Wikipédia, ${fmtInt(cnt("wikinews"))} dépêches Wikinews, ${fmtInt(cnt("globalvoices"))} articles Global Voices, ${fmtInt(cnt("osaka"))} pages en やさしい日本語 de la ville d'Osaka, ${fmtInt(cnt("ia"))} textes originaux écrits par Claude (histoires, articles, dialogues), ${fmtInt(cnt("wikivoyage") + cnt("wikibooks") + cnt("wikiversity"))} pages Wikivoyage, Wikibooks et Wikiversity, tous sous licence libre.${ri ? ` Corpus construit le ${new Date(ri.built).toLocaleDateString("fr-FR")}.` : ""}` }),
+    h("p", { class: "small mute", text: `${fmtInt(cnt("aozora"))} œuvres d'Aozora Bunko (domaine public), ${fmtInt(cnt("wikipedia"))} articles de Wikipédia, ${fmtInt(cnt("wikinews"))} dépêches Wikinews, ${fmtInt(cnt("globalvoices"))} articles Global Voices, ${fmtInt(cnt("osaka"))} pages en やさしい日本語 de la ville d'Osaka, ${fmtInt(cnt("wikivoyage") + cnt("wikibooks") + cnt("wikiversity"))} pages Wikivoyage, Wikibooks et Wikiversity, tous sous licence libre.${ri ? ` Corpus construit le ${new Date(ri.built).toLocaleDateString("fr-FR")}.` : ""}` }),
     h("div", { class: "row", style: "margin-bottom:10px" },
-      sel("Source", [["all", "Toutes les sources"], ["aozora", "Aozora Bunko"], ["wikipedia", "Wikipédia"], ["wikinews", "Wikinews"], ["globalvoices", "Global Voices (actualité)"], ["osaka", "やさしい日本語 (ville d'Osaka)"], ["ia", "Textes écrits par Claude"], ["wikivoyage", "Wikivoyage (voyage)"], ["wikibooks", "Wikibooks (manuels)"], ["wikiversity", "Wikiversity (cours)"], ...genres.map(g => [g, "Aozora · " + g])], v => { src = v; }),
-      sel("Sujet", [["all", "Tous les sujets"], ...THEMES], v => { theme = v; }),
-      sel("Tri", [["fit", "Les mieux adaptés à mon niveau"], ["easy", "Les plus faciles"], ["hard", "Les plus difficiles"], ["popular", "Les sujets les plus connus"]], v => { band = v; }),
-      h("input", { type: "text", placeholder: "Titre, auteur ou thème (ex. 寿司, 猫, 宇宙)", "aria-label": "Chercher un titre, un auteur ou un thème", oninput: debounce(e => { q = e.target.value.trim(); shown = 40; draw(); }, 300) })),
+      sel("Source", [["all", "Toutes les sources"], ["aozora", "Aozora Bunko"], ["wikipedia", "Wikipédia"], ["wikinews", "Wikinews"], ["globalvoices", "Global Voices (actualité)"], ["osaka", "やさしい日本語 (ville d'Osaka)"], ["wikivoyage", "Wikivoyage (voyage)"], ["wikibooks", "Wikibooks (manuels)"], ["wikiversity", "Wikiversity (cours)"], ...genres.map(g => [g, "Aozora · " + g])], v => { src = v; }),
+      topic, order, search), nRes,
     box, more);
   draw();
   return sec;

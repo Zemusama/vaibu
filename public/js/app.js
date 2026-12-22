@@ -63,10 +63,9 @@ async function boot() {
   // corpus réel puis phrases Tatoeba en arrière-plan : l'app est utilisable tout de suite
   const idle = () => ["#lire", "#bibliotheque", "#niveau", ""].includes(location.hash) && !currentSession();
   // (l'ancien index détaillé des œuvres Aozora est remplacé par le catalogue des livres entiers, dans le corpus léger)
-  loadLite(BASE).then(l => {
-    if (l && idle()) route();
-    return loadSentences();
-  }).then(s => { if (s && idle()) route(); });
+  const getLite = () => loadLite(BASE).then(l => { if (idle()) route(); return l; });
+  addEventListener("vaibu:retry", () => { getLite(); route(); });
+  getLite().then(() => loadSentences()).then(s => { if (s && idle()) route(); });
   if (!state.profile.onboarded) V.onboarding();
   // synchro du compte (si la page tourne dans Claude avec la capacité db)
   const chip = $("#syncChip");
