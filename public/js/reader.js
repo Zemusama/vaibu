@@ -315,7 +315,7 @@ async function renderPage(view) {
   view.replaceChildren(h("div", { class: "reader" },
     h("div", { class: "rhead" },
       h("div", {},
-        h("div", { class: "small mute" }, `${pg.genre || ""} · ${pg.source === "ai" ? "généré par Claude" : pg.source === "import" ? "importé" : pg.source === "aozora" ? (pg.author ? pg.author + " · " : "") + srcLabel(pg.source) : ["wikipedia", "wikinews", "tatoeba", "wikibooks", "wikivoyage", "wikiversity", "globalvoices", "osaka", "ia", "wikif"].includes(pg.source) ? srcLabel(pg.source) : "texte de démo"} · page ${pg.pageIdx + 1}/${pg.pageCount}`),
+        h("div", { class: "small mute" }, `${pg.genre || ""} · ${pg.source === "wikif" && pg.genre === "Original" ? "Wikipédia" : pg.source === "ai" ? "généré par Claude" : pg.source === "import" ? "importé" : pg.source === "aozora" ? (pg.author ? pg.author + " · " : "") + srcLabel(pg.source) : ["wikipedia", "wikinews", "tatoeba", "wikibooks", "wikivoyage", "wikiversity", "globalvoices", "osaka", "ia", "wikif"].includes(pg.source) ? srcLabel(pg.source) : "texte de démo"} · page ${pg.pageIdx + 1}/${pg.pageCount}`),
         h("h1", { lang: "ja", text: pg.title }), pg.fr ? h("div", { class: "mute", text: pg.fr }) : null, versionPicker(pg, view)),
       h("div", { class: "row small" }, h("span", { class: "mute" }, "Temps : ", h("b", { id: "rTime", text: fmtDuration(session.ms) })), canSpeak() ? speakBtn(plain) : null, furiSel)),
     prog,
@@ -421,7 +421,7 @@ function comprBox(pg) {
 // Article adapté : passer à la version plus simple ou plus riche sans quitter la lecture.
 function versionPicker(pg, view) {
   if (pg.source !== "wikif") return null;
-  const cur = String(pg.textId).split("~")[0], vs = adaptVersions(cur), best = vs.length ? bestVersion(vs) : null;
+  const cur = String(pg.textId).split("~")[0], vs = adaptVersions(cur), best = vs.length ? bestVersion(vs, false) : null;
   return h("div", { class: "row small", role: "group", "aria-label": "Version de l'article", style: "gap:6px;margin-top:6px" }, h("span", { class: "mute", text: "Version :" }),
     vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s.id === cur ? ";background:var(--ai);color:var(--bg)" : ""), "aria-pressed": String(s.id === cur), title: s === best ? "Conseillée pour toi" : "",
       onclick: () => { if (s.id !== cur) startSession(view, { textId: s.id, n: state.settings.pagesPerSession }); } }, `${adaptLabel(s.id)}${s === best ? " ★" : ""}`)));

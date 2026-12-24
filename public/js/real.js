@@ -11,7 +11,7 @@ const shards = new Map();
 // Les fichiers du corpus sont stockés compressés (gzip + base64, « .gz.txt ») pour tenir dans
 // la limite d'hébergement ; repli sur le .json brut en local.
 // Version des données : change à chaque déploiement (deploy.sh), pour ne jamais mélanger un vieux catalogue en cache et des textes récents.
-export const DATA_V = "202612241516";
+export const DATA_V = "202612241519";
 async function gunzipJson(u) {
   if (typeof DecompressionStream !== "undefined") {
     try { return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); } catch {}
@@ -101,8 +101,8 @@ export const adaptVersions = id => adapted.get(adaptKey(id)) || [];
 export const adaptLabel = id => (adaptLevel(id) === 1 ? "Original" : "N" + adaptLevel(id));
 export const adaptDone = vs => vs.some(s => (s.n > 1 ? (state.workProgress?.[s.id]?.next || 0) >= s.n : state.readTexts[s.id]?.done));
 // La version à proposer : celle qui est en cours, sinon celle dont la part de mots connus tombe le plus près de la cible.
-export function bestVersion(vs) {
-  const cur = vs.find(s => { if (s.n > 1 && state.workProgress?.[s.id]) return state.workProgress[s.id].next < s.n; const r = state.readTexts[s.id]; return r && !r.done && r.page > 0; });
+export function bestVersion(vs, resume = true) {
+  const cur = resume && vs.find(s => { if (s.n > 1 && state.workProgress?.[s.id]) return state.workProgress[s.id].next < s.n; const r = state.readTexts[s.id]; return r && !r.done && r.page > 0; });
   if (cur) return cur;
   const target = targetCoverage();
   return vs.map(s => [Math.abs(liteStats(s).coverage - target), s]).sort((a, b) => a[0] - b[0])[0][1];
