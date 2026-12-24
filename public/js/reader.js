@@ -424,7 +424,7 @@ function versionPicker(pg, view) {
   const cur = String(pg.textId).split("~")[0], vs = adaptVersions(cur), best = vs.length ? bestVersion(vs, false) : null;
   return h("div", { class: "row small", role: "group", "aria-label": "Version de l'article", style: "gap:6px;margin-top:6px" }, h("span", { class: "mute", text: "Version :" }),
     vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s.id === cur ? ";background:var(--ai);color:var(--bg)" : ""), "aria-pressed": String(s.id === cur), title: s === best ? "Conseillée pour toi" : "",
-      onclick: () => { if (s.id !== cur) startSession(view, { textId: s.id, n: state.settings.pagesPerSession }); } }, `${adaptLabel(s.id)}${s === best ? " ★" : ""}`)));
+      onclick: () => { if (s.id !== cur) startSession(view, { textId: s.id, n: state.settings.pagesPerSession }); } }, `${adaptLabel(s.id)}${s === best ? " (conseillé pour toi)" : ""}`)));
 }
 
 function attribution(pg) {

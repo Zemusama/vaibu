@@ -774,8 +774,8 @@ function adaptedSection(view) {
   const more = h("button", { class: "btn ghost", style: "margin-top:10px", onclick: () => { shown += STEP; draw(); } }, "Afficher plus");
   const row = r => h("div", { class: "rt" },
     h("div", {}, h("h3", {}, h("span", { lang: "ja", text: r.w.title }), r.w.fr ? h("span", { class: "small mute", style: "font-weight:400;margin-left:8px", text: r.w.fr }) : null),
-      h("div", { class: "small mute", text: `${wikiCatLabel(r.w.wcat)} · version conseillée : ${adaptLabel(r.best.id)}, ${pct(r.st.coverage)} connus${r.done ? " · lu" : ""}` }),
-      h("div", { class: "row", role: "group", "aria-label": `Versions de ${r.w.title}`, style: "gap:6px;margin-top:6px" }, r.vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s === r.best ? ";border-color:var(--ai);font-weight:700" : ""), "aria-label": `Lire en version ${adaptLabel(s.id)}`, onclick: () => open(s.id) }, adaptLabel(s.id))))),
+      h("div", { class: "small mute", text: `${wikiCatLabel(r.w.wcat)} · ${pct(r.st.coverage)} de mots connus en ${adaptLabel(r.best.id) === "Original" ? "version originale" : adaptLabel(r.best.id)}${r.done ? " · lu" : ""}` }),
+      h("div", { class: "row", role: "group", "aria-label": `Versions de ${r.w.title}`, style: "gap:6px;margin-top:6px" }, r.vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s === r.best ? ";border-color:var(--ai);font-weight:700" : ""), "aria-label": `Lire en version ${adaptLabel(s.id)}`, onclick: () => open(s.id) }, adaptLabel(s.id) + (s === r.best ? " (conseillé pour toi)" : ""))))),
     h("button", { class: "btn alt", onclick: () => open(r.best.id) }, "Lire"));
   const draw = () => {
     const k = q.toLowerCase();
