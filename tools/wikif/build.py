@@ -31,6 +31,7 @@ for f in sorted(glob.glob('/home/claude/simple/out/*.txt')):   # a* : premiers t
             n,t,fr=[x.strip() for x in l[2:].split('|')]; cur=dict(n=int(n),t=t,fr=fr,v={},full='/b' in f); assert t not in B or B[t]['n']==cur['n'],t; B[t]=cur
         elif l in CODE: lv=l; cur['v'][lv]=[]
         elif l.strip(): cur['v'][lv].append(l.strip())
+B={t:a for t,a in B.items() if a['full']}  # versions courtes retirées : tout ce qui est publié est complet, avec images
 A=sorted(B.values(),key=lambda a:a['n']); assert len({a['n'] for a in A})==len(A),'doublon'
 IMG=json.load(open('/home/claude/simple/imgs.json'))
 def mark(l,imgs,a,k):
