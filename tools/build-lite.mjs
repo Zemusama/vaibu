@@ -65,7 +65,7 @@ for (const { f, src } of inputs) {
     const a = JSON.parse(line);
     // tout l'article est conservé ; seul le premier extrait sert à estimer la difficulté
     a.text = cleanText(a.text, src);
-    if (a.text.length < (src === "ia" ? 120 : 300)) continue;
+    if (a.text.length < (src === "wikif" ? 60 : src === "ia" ? 120 : 300)) continue;
     const pieces = segment(a.text);
     a.text = pieces[0];
     const an = analyze(stripRuby(a.text)); // furigana d'auteur (｜base《lecture》) gardés dans le texte, retirés pour l'analyse
@@ -77,15 +77,21 @@ for (const { f, src } of inputs) {
       if (!t.content || t.proper) continue;
       lem.set(t.key, (lem.get(t.key) || 0) + 1);
     }
+    // Articles adaptés : le mot du titre est donné avec sa traduction, et un mot nouveau répété ne s'apprend qu'une fois.
+    if (src === "wikif") {
+      const topic = new Set(analyze(a.title).tokens.map(t => t.key));
+      for (const [key, c] of [...lem]) { if (topic.has(key) || key === a.title) lem.delete(key); else if (c > 1) lem.set(key, 1); }
+      tok = Math.round(tok * 0.92); // les répétitions connues pèsent un peu moins
+    }
     for (const [key, c] of lem) { const x = counts.get(key) || [0, 0]; x[0] += c; x[1]++; counts.set(key, x); }
     const PFX = { wikipedia: "wq", wikinews: "wm", wikibooks: "wb", wikivoyage: "wv", wikiversity: "wu", globalvoices: "gv", gov: "go", osaka: "os", ia: "ia" };
-    const id = `${PFX[src] || "x" + src.slice(0, 3)}${T()}-${n}`;
+    const id = a.id || `${PFX[src] || "x" + src.slice(0, 3)}${T()}-${n}`; // a.id : identifiant stable fourni (versions adaptées)
     const rd = jreadability(an);
     prof.write(JSON.stringify({
       id, src, title: a.title, url: a.url, main: a.main, links: a.links, chars: stripRuby(a.text).length, tok,
       sent: an.sentences.filter(s => s.trim()).length, rd: rd ? +rd.score.toFixed(2) : null,
       gram: GRAMMAR.map(([, , re], i) => (re.test(a.text) ? i : -1)).filter(i => i >= 0),
-      file: shardName(shardNo), lem: [...lem], parts: pieces.length, url: a.url, date: a.date
+      file: shardName(shardNo), lem: [...lem], parts: pieces.length, url: a.url, date: a.date, wc: a.wc, fr: a.fr
     }) + "\n");
     pieces.forEach((p, i) => { shard[i ? `${id}~${i}` : id] = p; bytes += Buffer.byteLength(p); });
     if (bytes > 1_500_000) flush();

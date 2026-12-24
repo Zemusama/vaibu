@@ -45,7 +45,7 @@ const ADULT = /アダルト|ポルノ|AV女優|官能|性風俗|体位/;
 // rubriques fines des articles Wikipédia (build-wikicats.py) : un caractère par extrait, espace pour les autres sources
 const WC = fs.existsSync(path.join(HERE, "wikicats.json")) ? JSON.parse(fs.readFileSync(path.join(HERE, "wikicats.json"), "utf8")) : { defs: [], items: {}, adult: [] };
 const WGROUP = Object.fromEntries(WC.defs.map(([c, g]) => [c, g])), WADULT = new Set(WC.adult);
-let themes = "", wcat = "";
+let themes = "", wcat = ""; const frs = {};
 let dropped = 0;
 const files = fs.readdirSync(LITE).filter(f => /^profiles-\d+\.jsonl$/.test(f)).sort();
 for (const f of files) {
@@ -66,15 +66,16 @@ for (const f of files) {
     }
     // [id, source, titre, catégorie, fichier, nb caractères, liens entrants, vocabulaire nécessaire, couverture‰[], nouveautés/phrase×100[], grammaire[], nb de phrases, nb d'extraits, url, date]
     // URL stockée seulement si elle ne se déduit pas du titre (sites autres que Wikipédia / Wikinews)
-    const derivable = p.src === "wikipedia" || p.src === "wikinews";
+    const derivable = p.src === "wikipedia" || p.src === "wikinews" || p.src === "wikif";
     const it = [p.id, p.src, p.title, p.main, p.file, p.chars, p.links, needFor(pairs, p.tok), cov, nps, p.gram, p.sent, p.parts || 1, derivable ? 0 : p.url, p.date || 0];
     if (p.src === "aozora") it.push(p.author || "", p.dfile || 0); // livres entiers : auteur, fichier de détail par partie
     items.push(it);
-    const wc = (p.src === "wikipedia" && WC.items[p.title]) || " ";
+    const wc = p.src === "wikif" ? p.wc || " " : (p.src === "wikipedia" && WC.items[p.title]) || " ";
+    if (p.src === "wikif") frs[p.id.split("-")[0]] = p.fr || ""; // titre français, un par article
     wcat += wc;
     themes += WGROUP[wc] ? WGROUP[wc] : p.src === "ia" ? IA_TH[p.main] || "a" : TH[p.id] || "l";
   }
 }
-const out = { v: 1, built: new Date().toISOString(), grid: GRID, themes, wcats: WC.defs, wcat, items };
+const out = { v: 1, built: new Date().toISOString(), grid: GRID, themes, wcats: WC.defs, wcat, frs, items };
 fs.writeFileSync(path.join(ROOT, "data/real/lite.json"), JSON.stringify(out));
 console.log(`lite.json : ${items.length} extraits (${dropped} homonymies retirées), ${(fs.statSync(path.join(ROOT, "data/real/lite.json")).size / 1e6).toFixed(1)} Mo`);

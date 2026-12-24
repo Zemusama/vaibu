@@ -2,7 +2,7 @@
 // L'index contient, pour chaque segment, son profil lexical : la difficulté pour l'utilisateur
 // se calcule sans re-tokeniser le texte. Le texte n'est chargé qu'au moment de la lecture.
 import { state } from "./store.js";
-import { pKnown, userJlpt, pPrior } from "./model.js";
+import { pKnown, userJlpt, pPrior, targetCoverage } from "./model.js";
 import { GRAMMAR } from "./grammar.js";
 
 let index = null, base = "";
@@ -11,7 +11,7 @@ const shards = new Map();
 // Les fichiers du corpus sont stockés compressés (gzip + base64, « .gz.txt ») pour tenir dans
 // la limite d'hébergement ; repli sur le .json brut en local.
 // Version des données : change à chaque déploiement (deploy.sh), pour ne jamais mélanger un vieux catalogue en cache et des textes récents.
-export const DATA_V = "202612241359";
+export const DATA_V = "202612241441";
 async function gunzipJson(u) {
   if (typeof DecompressionStream !== "undefined") {
     try { return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); } catch {}
@@ -50,8 +50,8 @@ export const realIndex = () => index;
 // ---------------- Corpus léger (Wikipédia, Wikinews en volume) ----------------
 // Pas de profil lexical complet : des courbes de couverture précalculées selon θ, interpolées ici.
 let lite = null, liteGrid = null;
-const LITE_HOST = { wikipedia: "ja.wikipedia.org", wikinews: "ja.wikinews.org", wikibooks: "ja.wikibooks.org", wikivoyage: "ja.wikivoyage.org", wikiversity: "ja.wikiversity.org" };
-const LITE_LICENSE = { wikipedia: "CC BY-SA 4.0", wikinews: "CC BY 2.5", wikibooks: "CC BY-SA 4.0", wikivoyage: "CC BY-SA 4.0", wikiversity: "CC BY-SA 4.0", aozora: "Domaine public (Aozora Bunko)", globalvoices: "CC BY 3.0", osaka: "政府標準利用規約 2.0 (compatible CC BY 4.0)", ia: "Texte original écrit pour Vaibū" };
+const LITE_HOST = { wikipedia: "ja.wikipedia.org", wikif: "ja.wikipedia.org", wikinews: "ja.wikinews.org", wikibooks: "ja.wikibooks.org", wikivoyage: "ja.wikivoyage.org", wikiversity: "ja.wikiversity.org" };
+const LITE_LICENSE = { wikipedia: "CC BY-SA 4.0", wikif: "CC BY-SA 4.0", wikinews: "CC BY 2.5", wikibooks: "CC BY-SA 4.0", wikivoyage: "CC BY-SA 4.0", wikiversity: "CC BY-SA 4.0", aozora: "Domaine public (Aozora Bunko)", globalvoices: "CC BY 3.0", osaka: "政府標準利用規約 2.0 (compatible CC BY 4.0)", ia: "Texte original écrit pour Vaibū" };
 // Centres d'intérêt : une lettre par texte (tools/build-themes.py), libellés affichés.
 export const THEMES = [["a", "Histoires et romans"], ["b", "Mystère, SF, fantastique"], ["c", "Essais et journaux"], ["d", "Manga, anime, jeux"], ["e", "Cinéma, musique, arts"], ["f", "Sport"], ["g", "Histoire"], ["h", "Sciences et tech"], ["i", "Nature et animaux"], ["j", "Voyage et lieux"], ["k", "Cuisine"], ["l", "Société et actualité"], ["m", "Langue et vie quotidienne"], ["n", "Santé"], ["o", "Mythes et religions"]];
 // Rubriques des articles Wikipédia : [[code, thème, libellé]…], fournies par le catalogue.
@@ -61,7 +61,7 @@ export const wikiCatLabel = c => wikiLabel[c] || "";
 const THEME_LABEL = Object.fromEntries(THEMES);
 export const themeLabel = t => THEME_LABEL[t] || "";
 export const segTheme = seg => work(seg).theme || "a";
-const LITE_AUTHOR = { wikipedia: "Wikipédia (contributeurs)", wikinews: "Wikinews (contributeurs)", wikibooks: "Wikibooks (contributeurs)", wikivoyage: "Wikivoyage (contributeurs)", wikiversity: "Wikiversity (contributeurs)", globalvoices: "Global Voices (auteurs et traducteurs bénévoles)", osaka: "Ville d'Osaka (大阪市)", ia: "Claude (Anthropic), pour Vaibū" };
+const LITE_AUTHOR = { wikipedia: "Wikipédia (contributeurs)", wikif: "Wikipédia (contributeurs), adapté par Claude", wikinews: "Wikinews (contributeurs)", wikibooks: "Wikibooks (contributeurs)", wikivoyage: "Wikivoyage (contributeurs)", wikiversity: "Wikiversity (contributeurs)", globalvoices: "Global Voices (auteurs et traducteurs bénévoles)", osaka: "Ville d'Osaka (大阪市)", ia: "Claude (Anthropic), pour Vaibū" };
 let liteById = new Map();
 export const liteLicense = src => LITE_LICENSE[src];
 
@@ -92,6 +92,20 @@ export function nextSegOf(seg) {
   if (!seg || seg.i + 1 >= seg.n) return null;
   return seg.lite ? liteSeg(liteById.get(seg.id.split("~")[0]), seg.i + 1) : findSegOfWork(work(seg).id, seg.i + 1);
 }
+// Articles Wikipédia adaptés : « wf<n>-<niveau> », cinq versions du même article (5 = N5 … 1 = N1).
+let adapted = new Map();
+export const adaptKey = id => String(id).split("-")[0];
+export const adaptLevel = id => +String(id).split("-")[1][0];
+export const adaptedArticles = () => [...adapted.values()];
+export const adaptVersions = id => adapted.get(adaptKey(id)) || [];
+export const adaptDone = vs => vs.some(s => state.readTexts[s.id]?.done);
+// La version à proposer : celle qui est en cours, sinon celle dont la part de mots connus tombe le plus près de la cible.
+export function bestVersion(vs) {
+  const cur = vs.find(s => { const r = state.readTexts[s.id]; return r && !r.done && r.page > 0; });
+  if (cur) return cur;
+  const target = targetCoverage();
+  return vs.map(s => [Math.abs(liteStats(s).coverage - target), s]).sort((a, b) => a[0] - b[0])[0][1];
+}
 let liteState = "loading"; // loading | ok | err
 export const corpusState = () => liteState;
 export async function loadLite(b) {
@@ -106,6 +120,9 @@ export async function loadLite(b) {
         url: url || (LITE_HOST[src] ? `https://${LITE_HOST[src]}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}` : ""), license: LITE_LICENSE[src] || "" }
     }));
     liteById = new Map(lite.map(s => [s.id, s]));
+    adapted = new Map();
+    for (const s of lite) if (s.wk.src === "wikif") { const g = adaptKey(s.id); s.wk.fr = j.frs?.[g] || ""; (adapted.get(g) || adapted.set(g, []).get(g)).push(s); }
+    for (const v of adapted.values()) v.sort((a, b) => adaptLevel(b.id) - adaptLevel(a.id));
     liteState = "ok";
   } catch (e) { console.error("corpus", e); lite = null; liteState = "err"; }
   return lite;
@@ -146,7 +163,7 @@ function decodeLz(lz) {
 }
 const RARE_RANK = 40000;
 
-const SRC_LABEL = { aozora: "Aozora Bunko", wikipedia: "Wikipédia", wikinews: "Wikinews", tatoeba: "Tatoeba", wikibooks: "Wikibooks", wikivoyage: "Wikivoyage", wikiversity: "Wikiversity", globalvoices: "Global Voices", osaka: "Ville d'Osaka · やさしい日本語", ia: "Textes originaux Vaibū (Claude)" };
+const SRC_LABEL = { aozora: "Aozora Bunko", wikipedia: "Wikipédia", wikif: "Wikipédia adapté", wikinews: "Wikinews", tatoeba: "Tatoeba", wikibooks: "Wikibooks", wikivoyage: "Wikivoyage", wikiversity: "Wikiversity", globalvoices: "Global Voices", osaka: "Ville d'Osaka · やさしい日本語", ia: "Textes originaux Vaibū (Claude)" };
 export const srcLabel = s => SRC_LABEL[s] || s;
 
 // Statistiques équivalentes à textStats() à partir du profil.
@@ -187,7 +204,10 @@ export function work(seg) { return seg.wk || index.works[seg.w]; }
 export function candidates({ includeRead = false } = {}) {
   const prog = state.workProgress || {};
   const out = [];
+  const pick = new Set();
+  for (const vs of adapted.values()) if (includeRead || !adaptDone(vs)) pick.add(bestVersion(vs));
   for (const s of lite || []) {
+    if (s.wk.src === "wikif" && !pick.has(s)) continue; // une seule version par article, celle du niveau
     const p = prog[s.id];
     if (p == null || p.next === 0) out.push(s);
     else if (p.next < s.n) out.push(liteSeg(s, p.next));
@@ -215,7 +235,7 @@ export async function segAsText(seg) {
   return {
     id: seg.id, workId: seg.n > 1 ? w.id : null, segIndex: seg.i, segCount: seg.n,
     title: seg.n > 1 ? `${w.title}（${seg.i + 1}/${seg.n}）` : w.title,
-    genre: w.genre, source: w.src, author: w.author, url: w.url, license: w.license, credit: w.credit,
+    genre: w.genre, source: w.src, author: w.author, url: w.url, license: w.license, credit: w.credit, fr: w.fr,
     text: await segText(seg)
   };
 }

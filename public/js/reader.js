@@ -9,7 +9,7 @@ import { kanjiInfo, entryKey, POS_FR } from "./dict.js";
 import { generatePage, getSample } from "./gen.js";
 import { bunproLink } from "./grammar.js";
 import { parseRuby, stripRuby } from "./ruby.js";
-import { segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
+import { adaptVersions, bestVersion, adaptLevel, segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
 
 export let corpus = [];
 export const setCorpus = c => { corpus = c; };
@@ -75,7 +75,7 @@ async function pushFrom(pages, n, t, from = 0) {
     const ps = paginate(t.text, pc);
     for (let i = from; i < ps.length && pages.length < n; i++) pages.push({
       text: ps[i], title: t.title, genre: t.genre, source: t.source || "corpus", textId: t.id, pageIdx: i, pageCount: ps.length,
-      author: t.author, url: t.url, license: t.license, workId: t.workId, segIndex: t.segIndex, segCount: t.segCount
+      author: t.author, url: t.url, license: t.license, fr: t.fr, workId: t.workId, segIndex: t.segIndex, segCount: t.segCount
     });
     if (pages.length >= n) break;
     const nx = t.workId ? nextSegOf(findSeg(t.id)) : null; // œuvre longue : extrait suivant
@@ -110,6 +110,10 @@ async function buildSession({ n, source, textId, cont }) {
   if (textId && pages.length < n) { const t = await textById(textId); if (t) await pushFrom(pages, n, t, startPage(textId)); }
   // reprise automatique du livre / de l'article en cours
   if (!textId && !cont && state.settings.autoResume !== false) { const rp = await resumePoint(); if (rp) await pushFrom(pages, n, rp.t, rp.from); }
+  if (source === "wikif") for (const r of await rankedPool({ only: "wikif" })) {
+    if (pages.length >= n) break;
+    if (!pages.some(p => p.textId === r.seg.id)) await pushFrom(pages, n, await poolText(r), startPage(r.seg.id));
+  }
   if (source !== "ai") {
     const pool = await rankedPool();
     for (const r of pool) {
@@ -311,8 +315,8 @@ async function renderPage(view) {
   view.replaceChildren(h("div", { class: "reader" },
     h("div", { class: "rhead" },
       h("div", {},
-        h("div", { class: "small mute" }, `${pg.genre || ""} · ${pg.source === "ai" ? "généré par Claude" : pg.source === "import" ? "importé" : pg.source === "aozora" ? (pg.author ? pg.author + " · " : "") + srcLabel(pg.source) : ["wikipedia", "wikinews", "tatoeba", "wikibooks", "wikivoyage", "wikiversity", "globalvoices", "osaka", "ia"].includes(pg.source) ? srcLabel(pg.source) : "texte de démo"} · page ${pg.pageIdx + 1}/${pg.pageCount}`),
-        h("h1", { lang: "ja", text: pg.title })),
+        h("div", { class: "small mute" }, `${pg.genre || ""} · ${pg.source === "ai" ? "généré par Claude" : pg.source === "import" ? "importé" : pg.source === "aozora" ? (pg.author ? pg.author + " · " : "") + srcLabel(pg.source) : ["wikipedia", "wikinews", "tatoeba", "wikibooks", "wikivoyage", "wikiversity", "globalvoices", "osaka", "ia", "wikif"].includes(pg.source) ? srcLabel(pg.source) : "texte de démo"} · page ${pg.pageIdx + 1}/${pg.pageCount}`),
+        h("h1", { lang: "ja", text: pg.title }), pg.fr ? h("div", { class: "mute", text: pg.fr }) : null, versionPicker(pg, view)),
       h("div", { class: "row small" }, h("span", { class: "mute" }, "Temps : ", h("b", { id: "rTime", text: fmtDuration(session.ms) })), canSpeak() ? speakBtn(plain) : null, furiSel)),
     prog,
     h("p", { class: "small mute", style: "margin:10px 0" }, covTxt, st.readability ? ` · lisibilité générale : ${st.readability.label}` : "",
@@ -414,6 +418,15 @@ function comprBox(pg) {
   return box;
 }
 
+// Article adapté : passer à la version plus simple ou plus riche sans quitter la lecture.
+function versionPicker(pg, view) {
+  if (pg.source !== "wikif") return null;
+  const vs = adaptVersions(pg.textId), best = vs.length ? bestVersion(vs) : null;
+  return h("div", { class: "row small", role: "group", "aria-label": "Version de l'article", style: "gap:6px;margin-top:6px" }, h("span", { class: "mute", text: "Version :" }),
+    vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s.id === pg.textId ? ";background:var(--ai);color:var(--bg)" : ""), "aria-pressed": String(s.id === pg.textId), title: s === best ? "Conseillée pour toi" : "",
+      onclick: () => { if (s.id !== pg.textId) startSession(view, { textId: s.id, n: state.settings.pagesPerSession }); } }, `N${adaptLevel(s.id)}${s === best ? " ★" : ""}`)));
+}
+
 function attribution(pg) {
   const link = (u, l) => (u && /^https:\/\//.test(u) ? h("a", { href: u, target: "_blank", rel: "noopener" }, l) : null);
   if (pg.source === "tatoeba") return ["Phrases et traductions de Tatoeba, licence CC BY 2.0 FR · ", link("https://tatoeba.org/fr", "tatoeba.org")];
@@ -421,6 +434,7 @@ function attribution(pg) {
   if (["wikibooks", "wikivoyage", "wikiversity", "globalvoices"].includes(pg.source)) return [`Texte de ${srcLabel(pg.source)}, mis en page pour la lecture · licence ${liteLicense(pg.source)} · `, link(pg.url, "texte original et auteurs")];
   if (pg.source === "ia") return ["Texte original écrit par Claude (Anthropic) pour Vaibū, calibré par niveau"];
   if (pg.source === "osaka") return ["出典：大阪市ホームページ（", link(pg.url, pg.url), "）を加工して作成 · mise en page et furigana convertis pour la lecture · licence 政府標準利用規約 2.0 (compatible CC BY 4.0)"];
+  if (pg.source === "wikif") return ["Adaptation simplifiée par Claude de l'article de Wikipédia « ", link(pg.url, pg.title), " » (auteurs dans son historique) : vocabulaire, longueur et tournures modifiés · licence CC BY-SA 4.0"];
   if (/wikipedia\.org/.test(pg.url || "")) return ["Extrait de Wikipédia, mis en page pour la lecture · licence CC BY-SA 4.0 · ", link(pg.url, "article original et auteurs")];
   if (pg.source === "aozora") return [`${pg.license} · `, link(pg.url, "fiche Aozora Bunko")];
   return [pg.license, " ", link(pg.url, "source")];

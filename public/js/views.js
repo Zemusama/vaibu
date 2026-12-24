@@ -11,7 +11,7 @@ import { syncWaniKani, applyWaniKaniWords, WK_CONSOLE_SNIPPET } from "./wk.js";
 import { readAnkiPackage, cleanField, applyImported, ankiConnectDecks, ankiConnectRead, jpdbDecks, jpdbRead } from "./anki.js";
 import { analyze, paginate } from "./nlp.js";
 import { getSample } from "./gen.js";
-import { corpusState, THEMES, WIKI_CATS, wikiCatLabel, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
+import { adaptedArticles, bestVersion, adaptLevel, adaptDone, corpusState, THEMES, WIKI_CATS, wikiCatLabel, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
 
 const ent = key => lookup(key, key, "")[0];
 const gloss1 = e => e?.s?.[0]?.[1] || "";
@@ -56,7 +56,7 @@ export async function viewLire(view) {
     seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
   } }, `${n} p.`)));
   const src = h("select", { "aria-label": "Source des textes", onchange: e => { state.settings.source = e.target.value; touchCore(); } },
-    [["mix", "Textes réels, IA si rien ne colle"], ["real", "Textes réels uniquement"], ["ai", "Textes écrits par Claude"]].map(([v, l]) => h("option", { value: v, selected: state.settings.source === v }, l)));
+    [["mix", "Textes réels, IA si rien ne colle"], ["real", "Textes réels uniquement"], ["wikif", "Wikipédia à ton niveau"], ["ai", "Textes écrits par Claude"]].map(([v, l]) => h("option", { value: v, selected: state.settings.source === v }, l)));
   const rec = h("div", { class: "grid", style: "gap:10px" }, h("p", { class: "mute small", text: "Calcul de la difficulté de chaque texte pour toi…" }));
 
   const drawRec = async () => {
@@ -662,6 +662,7 @@ export async function viewBibliotheque(view) {
   view.replaceChildren(
     h("h1", { style: "font-size:38px", text: "Bibliothèque" }),
     h("p", { class: "mute", style: "max-width:70ch", text: "Des textes courts écrits pour l'appli, des livres entiers du domaine public et des articles libres, tous classés selon leur difficulté pour toi. Tu peux aussi importer tes propres textes (copier-coller, .txt, .epub ou un article Wikipédia) : Vaibū mesure leur difficulté et liste les mots à préparer." }),
+    adaptedSection(view),
     realSection(view, "ia"),
     realAvailable() ? realSection(view, "wiki") : "",
     booksSection(view),
@@ -761,10 +762,45 @@ function corpusNotice() {
     h("button", { class: "btn", onclick: () => dispatchEvent(new Event("vaibu:retry")) }, "Réessayer"));
 }
 
+// Articles Wikipédia réécrits en cinq niveaux : une ligne par article, la version conseillée ouverte par défaut.
+function adaptedSection(view) {
+  const arts = adaptedArticles();
+  if (!arts.length) return "";
+  const open = id => { location.hash = "#lire"; startSession(document.getElementById("app"), { textId: id, n: state.settings.pagesPerSession }); };
+  const rows = arts.map(vs => { const best = bestVersion(vs); return { vs, best, w: work(best), st: segStats(best), done: adaptDone(vs) }; });
+  const target = targetCoverage(), STEP = 12, box = h("div", { class: "grid g2", style: "gap:10px" });
+  let cat = "all", q = "", order = "fit", shown = STEP;
+  const nRes = h("p", { class: "small mute", role: "status", style: "margin:0 0 10px" });
+  const more = h("button", { class: "btn ghost", style: "margin-top:10px", onclick: () => { shown += STEP; draw(); } }, "Afficher plus");
+  const row = r => h("div", { class: "rt" },
+    h("div", {}, h("h3", {}, h("span", { lang: "ja", text: r.w.title }), r.w.fr ? h("span", { class: "small mute", style: "font-weight:400;margin-left:8px", text: r.w.fr }) : null),
+      h("div", { class: "small mute", text: `${wikiCatLabel(r.w.wcat)} · version conseillée : N${adaptLevel(r.best.id)}, ${pct(r.st.coverage)} connus${r.done ? " · lu" : ""}` }),
+      h("div", { class: "row", role: "group", "aria-label": `Versions de ${r.w.title}`, style: "gap:6px;margin-top:6px" }, r.vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s === r.best ? ";border-color:var(--ai);font-weight:700" : ""), "aria-label": `Lire en N${adaptLevel(s.id)}`, onclick: () => open(s.id) }, `N${adaptLevel(s.id)}`)))),
+    h("button", { class: "btn alt", onclick: () => open(r.best.id) }, "Lire"));
+  const draw = () => {
+    const k = q.toLowerCase();
+    const l = rows.filter(r => (cat === "all" || r.w.theme === cat) && (!k || r.w.title.includes(q) || r.w.fr.toLowerCase().includes(k)));
+    if (order === "fit") l.sort((a, b) => a.done - b.done || Math.abs(a.st.coverage - target) - Math.abs(b.st.coverage - target));
+    else if (order === "easy") l.sort((a, b) => segNeed(a.vs[0]) - segNeed(b.vs[0]));
+    else l.sort((a, b) => (b.best.links || 0) - (a.best.links || 0));
+    box.replaceChildren(...l.slice(0, shown).map(row)); more.hidden = l.length <= shown;
+    nRes.textContent = `${fmtInt(l.length)} article${l.length > 1 ? "s" : ""}`;
+    if (!l.length) box.append(h("p", { class: "mute", text: "Aucun article ne correspond." }));
+  };
+  const pick = (label, opts, fn) => h("select", { "aria-label": label, onchange: e => { fn(e.target.value); shown = STEP; draw(); } }, opts.map(([v, l]) => h("option", { value: v, text: l })));
+  const has = new Set(rows.map(r => r.w.theme));
+  draw();
+  return h("section", { class: "sect", id: "wikipedia-adapte" }, h("h2", { text: `Wikipédia à ton niveau (${fmtInt(arts.length)} articles)` }),
+    h("p", { class: "small mute", text: "Des articles du Wikipédia japonais réécrits par Claude en cinq niveaux, de N5 à N1. « Lire » ouvre la version la plus proche de ton vocabulaire ; tu peux en changer à tout moment." }),
+    h("div", { class: "row", style: "margin-bottom:10px" }, pick("Sujet", [["all", "Tous les sujets"], ...THEMES.filter(([k]) => has.has(k))], v => { cat = v; }),
+      pick("Tri", [["fit", "Les mieux adaptés à mon niveau"], ["easy", "Les plus faciles"], ["known", "Les plus consultés"]], v => { order = v; }),
+      h("input", { type: "text", placeholder: "Titre, en japonais ou en français", "aria-label": "Chercher un article adapté", oninput: debounce(e => { q = e.target.value.trim(); shown = STEP; draw(); }, 300) })), nRes, box, more);
+}
+
 // mode "ia" : textes écrits pour Vaibū ; "wiki" : articles Wikipédia, par rubrique ; "real" : tout le reste
 function realSection(view, mode = "real") {
   const ia = mode === "ia", wiki = mode === "wiki";
-  const mine = w => (w.src === "ia" ? "ia" : w.src === "wikipedia" ? "wiki" : "real") === mode;
+  const mine = w => (w.src === "wikif" ? "wikif" : w.src === "ia" ? "ia" : w.src === "wikipedia" ? "wiki" : "real") === mode;
   if (!realAvailable()) return ia ? h("section", { class: "card sect" }, h("h2", { text: "Catalogue de textes" }), corpusNotice()) : "";
   const ri = realIndex();
   const segs = allSegs().filter(s => mine(work(s))), works = allWorks().filter(mine);
@@ -927,7 +963,7 @@ export function viewReglages(view) {
         chk("sVert", "vertical", "Texte vertical (tategaki)"),
         chk("sResume", "autoResume", "Chaque session reprend d'abord le livre ou l'article en cours"),
         h("fieldset", { style: "border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0" }, h("legend", { class: "small", text: "Sources proposées dans les sessions" }),
-          [["aozora", "Littérature du domaine public (Aozora Bunko)"], ["wikipedia", "Articles Wikipédia"], ["wikinews", "Dépêches Wikinews"], ["globalvoices", "Actualité internationale (Global Voices)"], ["osaka", "Informations pratiques en やさしい日本語 (ville d'Osaka)"], ["ia", "Histoires et textes originaux écrits par Claude"], ["wikivoyage", "Guides de voyage (Wikivoyage)"], ["wikibooks", "Manuels scolaires et pratiques (Wikibooks)"], ["wikiversity", "Cours (Wikiversity)"], ["demo", "Textes de démo"]].map(([k, l]) =>
+          [["aozora", "Littérature du domaine public (Aozora Bunko)"], ["wikipedia", "Articles Wikipédia"], ["wikinews", "Dépêches Wikinews"], ["globalvoices", "Actualité internationale (Global Voices)"], ["osaka", "Informations pratiques en やさしい日本語 (ville d'Osaka)"], ["wikif", "Articles Wikipédia adaptés à ton niveau"], ["ia", "Histoires et textes originaux écrits par Claude"], ["wikivoyage", "Guides de voyage (Wikivoyage)"], ["wikibooks", "Manuels scolaires et pratiques (Wikibooks)"], ["wikiversity", "Cours (Wikiversity)"], ["demo", "Textes de démo"]].map(([k, l]) =>
             h("label", { style: "display:grid;grid-template-columns:22px 1fr;gap:8px;padding:3px 0;font-size:14px" },
               h("input", { type: "checkbox", checked: S.sources?.[k] !== false, style: "width:18px;height:18px", onchange: e => { S.sources = { ...S.sources, [k]: e.target.checked }; touchCore(); } }), h("span", { text: l }))))),
       h("section", { class: "card grid", style: "gap:14px" }, h("h2", { text: "Répétition espacée" }),
