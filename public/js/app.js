@@ -65,7 +65,8 @@ async function boot() {
   // (l'ancien index détaillé des œuvres Aozora est remplacé par le catalogue des livres entiers, dans le corpus léger)
   const getLite = () => loadLite(BASE).then(l => { if (idle()) route(); return l; });
   addEventListener("vaibu:retry", () => { getLite(); route(); });
-  getLite().then(() => loadSentences()).then(s => { if (s && idle()) route(); });
+  // la bibliothèque ne dépend pas des phrases : ne pas la redessiner, ça effacerait les filtres choisis
+  getLite().then(() => loadSentences()).then(s => { if (s && idle() && !location.hash.startsWith("#bibliotheque")) route(); });
   if (!state.profile.onboarded) V.onboarding();
   // synchro du compte (si la page tourne dans Claude avec la capacité db)
   const chip = $("#syncChip");
