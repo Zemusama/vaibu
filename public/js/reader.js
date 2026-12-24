@@ -260,7 +260,7 @@ function renderText(an, box, spans = [], kinds = []) {
       if (off + len === sp.end) {
         const group = toks.slice(i, j);
         if (group.length === 1) group[0].ar = kataToHira(sp.reading);
-        const known = group.every(g => !g.content || pKnown(g) > 0.95 || state.words[g.key]?.s === "known");
+        const known = group.every(g => !g.proper && (!g.content || pKnown(g) > 0.95 || state.words[g.key]?.s === "known")); // noms propres : toujours montrer la lecture fournie
         const show = mode === "always" || (mode === "auto" && !known);
         if (mode === "never" || !show) group.forEach((g, k) => p.append(tokNode(g, i + k, true)));
         else p.append(h("ruby", { class: "aruby" }, group.map((g, k) => tokNode(g, i + k, true)), h("rt", { text: sp.reading })));
@@ -281,7 +281,7 @@ function block(p, k) {
   if (k.li) { p.className = "li"; return p; }
   const img = h("img", { src: imgUrl(k.img), alt: p.textContent, loading: "lazy", decoding: "async" });
   const fig = h("figure", {}, h("button", { class: "zoom", "aria-label": "Agrandir l'image", onclick: () => zoomImage(k.img, p.textContent) }, img),
-    h("figcaption", {}, [...p.childNodes]), h("a", { class: "credit", lang: "fr", href: imgPage(k.img), target: "_blank", rel: "noopener", "data-credit": k.img, text: "Auteur et licence : Wikimedia Commons" }));
+    h("figcaption", {}, [...p.childNodes]), k.fr ? h("details", { class: "capfr", lang: "fr" }, h("summary", {}, "Traduire"), k.fr) : null, h("a", { class: "credit", lang: "fr", href: imgPage(k.img), target: "_blank", rel: "noopener", "data-credit": k.img, text: "Auteur et licence : Wikimedia Commons" }));
   // réseau ou quota : un nouvel essai plus petit, puis un lien, sans jamais faire disparaître la légende
   let tries = 0;
   img.addEventListener("error", () => {

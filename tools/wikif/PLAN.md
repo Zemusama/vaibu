@@ -11,3 +11,6 @@ imgcheck.py (404 = pas sur Commons, exclue), cats.txt, ruby.txt, m.sh (contrôle
 Cibles vocab : N5 <1200, N4 1100-2500, N3 2300-3700, N3-N2 2800-5000, N2 6000-9000. Ne pas citer les paroles de chansons.
 Sujets : vie quotidienne et culture japonaise d'abord (100 titres déjà dans wt/, articles de 1 800 à 8 000 caractères en priorité).
 Complets : ツチノコ てるてる坊主 お年玉 風鈴. Suivants déjà lus : 初詣 おみくじ. Restent courts (à refaire en complet) : les 11 autres de a01/a02.
+
+RÈGLE (Zemu) : toutes les versions, N5 compris, ont toutes les images et gardent tous les faits possibles. Les versions courtes a01/a02 ne sont plus publiées (build.py filtre). Complets : 7 (+ 大福 あやとり おみくじ).
+- capfr.txt : traduction française de chaque légende, obligatoire (build.py refuse sinon). Affichée au toucher (« Traduire »).

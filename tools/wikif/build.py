@@ -43,6 +43,12 @@ def mark(l,imgs,a,k):
 def original(t):
     try: return wiki.convert(wiki.load(t)['wt'])
     except FileNotFoundError: return None
+# capfr.txt : titre|légende 1 en français|légende 2… (même ordre que les images de l'article)
+CF={l.split('|')[0]:l.rstrip('\n').split('|')[1:] for l in open('/home/claude/simple/capfr.txt') if l.strip()}
+def addfr(text,t,imgs):
+    assert len(CF.get(t,[]))==len(imgs),(t,'légendes françaises',len(CF.get(t,[])),'images',len(imgs))
+    fr={f:c for (f,_),c in zip(imgs,CF.get(t,[]))}
+    return re.sub(r'〔img:([^〕|]+)〕',lambda m:f'〔img:{m[1]}|{fr[m[1]]}〕',text)
 with open('/home/claude/simple/wikif.jsonl','w') as o:
     for a in A:
         need=set('543m2') if a['full'] else set('5432'); assert set(a['v'])-{'1'}==need,(a['t'],set(a['v']))
@@ -56,7 +62,8 @@ with open('/home/claude/simple/wikif.jsonl','w') as o:
             a['v'][k]=[l for l in a['v'][k] if not (l.startswith('!') and IMG.get(imgs[int(re.match(r'!(\d+)',l)[1])-1][0]) is False)]
             t=RX.sub(lambda m:f'｜{m[0]}《{R[m[0]]}》','\n'.join(l if l.startswith('〔') else l for l in [mark(l,imgs,a,k) for l in a['v'][k]]))
             t=re.sub(r'〔img:[^〕]*〕',lambda m:re.sub(r'｜([^《]*)《[^》]*》',r'\1',m[0]),t)  # pas de furigana dans les noms de fichiers
+            t=addfr(t,a['t'],imgs)
             o.write(json.dumps(dict(base,id=f"wf{a['n']}-{k}",main=LAB[k],text=t),ensure_ascii=False)+'\n')
         if L: L=[l for l in L if not (l.startswith('〔img:') and IMG.get(re.match('〔img:([^〕]+)',l)[1]) is False)]
-        o.write(json.dumps(dict(base,id=f"wf{a['n']}-1",main='Original',text='\n'.join(L) if L else orig(a['t'])),ensure_ascii=False)+'\n')
+        o.write(json.dumps(dict(base,id=f"wf{a['n']}-1",main='Original',text=addfr('\n'.join(L),a['t'],imgs) if L else orig(a['t'])),ensure_ascii=False)+'\n')
 print(len(A),'articles','articles complets :',sum(a['full'] for a in A))
