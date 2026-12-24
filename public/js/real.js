@@ -12,7 +12,7 @@ const shards = new Map();
 // Les fichiers du corpus sont stockés compressés (gzip + base64, « .gz.txt ») pour tenir dans
 // la limite d'hébergement ; repli sur le .json brut en local.
 // Version des données : change à chaque déploiement (deploy.sh), pour ne jamais mélanger un vieux catalogue en cache et des textes récents.
-export const DATA_V = "202612241556";
+export const DATA_V = "202612241629";
 async function gunzipJson(u) {
   if (typeof DecompressionStream !== "undefined") {
     try { return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); } catch {}
@@ -97,13 +97,13 @@ export function nextSegOf(seg) {
   if (!seg || seg.i + 1 >= seg.n) return null;
   return seg.lite ? liteSeg(liteById.get(seg.id.split("~")[0]), seg.i + 1) : findSegOfWork(work(seg).id, seg.i + 1);
 }
-// Articles Wikipédia adaptés : « wf<n>-<niveau> », quatre adaptations (5 = N5 … 2 = N2) et 1 = le texte original de Wikipédia.
+// Articles Wikipédia adaptés : « wf<n>-<niveau> » : 5 = N5, 4 = N4, 3 = N3, m = entre N3 et N2, 2 = N2, 1 = texte original de Wikipédia.
 let adapted = new Map();
 export const adaptKey = id => String(id).split("-")[0];
-export const adaptLevel = id => +String(id).split("-")[1][0];
+export const adaptLevel = id => { const c = String(id).split("-")[1][0]; return c === "m" ? 2.5 : +c; };
 export const adaptedArticles = () => [...adapted.values()];
 export const adaptVersions = id => adapted.get(adaptKey(id)) || [];
-export const adaptLabel = id => (adaptLevel(id) === 1 ? "Original" : "N" + adaptLevel(id));
+export const adaptLabel = id => (adaptLevel(id) === 1 ? "Original" : adaptLevel(id) === 2.5 ? "N3-N2" : "N" + adaptLevel(id));
 export const adaptDone = vs => vs.some(s => (s.n > 1 ? (state.workProgress?.[s.id]?.next || 0) >= s.n : state.readTexts[s.id]?.done));
 // La version à proposer : celle qui est en cours, sinon celle dont la part de mots connus tombe le plus près de la cible.
 export function bestVersion(vs, resume = true) {

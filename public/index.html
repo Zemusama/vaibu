@@ -116,6 +116,16 @@ dialog .in{padding:24px;max-height:88vh;overflow:auto}
 .prog i.cur{background:var(--shu)}
 .page{font-family:var(--jp);line-height:2.15;letter-spacing:.03em;padding:28px clamp(16px,4vw,44px);background:var(--bg);border:1px solid var(--line);border-radius:16px;min-height:52vh}
 .page p{margin:0 0 1em;text-indent:1em}
+.page p.li{text-indent:0;padding-left:1em;margin-bottom:.5em}
+.page .sec{font-family:var(--jp);font-size:1.15em;line-height:1.8;margin:1.2em 0 .5em;padding-bottom:.15em;border-bottom:1px solid var(--line)}
+.page h3.sec{font-size:1em;border-bottom:0}.page .sec:first-child{margin-top:0}
+.page figure{margin:0 auto 1.4em;max-width:560px;text-align:center}
+.page figure .zoom{border:0;background:none;padding:0;cursor:zoom-in;max-width:100%}
+.page figure img{max-width:100%;max-height:70vh;border-radius:8px;background:#fff}
+.page figcaption{font-size:.8em;line-height:1.9;text-align:left}
+.page .credit{display:block;font:12px/1.5 var(--ui);letter-spacing:0;color:var(--mute);text-align:left}
+dialog.zoomed{max-width:96vw;max-height:94vh;padding:10px;text-align:center}
+.zbox{overflow:auto;max-height:80vh;margin-bottom:8px;touch-action:pan-x pan-y pinch-zoom}.zbox img{max-width:none;width:max(100%,900px);background:#fff}
 .page.vert{writing-mode:vertical-rl;min-height:0;height:70vh;overflow-x:auto;line-height:2}
 .page.vert p{margin:0 0 0 1em}
 .tok{border-radius:4px;cursor:pointer;transition:background .1s}

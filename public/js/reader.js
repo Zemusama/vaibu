@@ -8,6 +8,7 @@ import { onLookup, gradePage, ensureCard, retrievability, dueWords } from "./srs
 import { kanjiInfo, entryKey, POS_FR } from "./dict.js";
 import { generatePage, getSample } from "./gen.js";
 import { bunproLink } from "./grammar.js";
+import { parseMarkup, imgUrl, imgPage, loadCredits } from "./markup.js";
 import { textVocab, vocabBonus, isUseful } from "./vocab.js";
 import { parseRuby, stripRuby } from "./ruby.js";
 import { isHidden, adaptVersions, bestVersion, adaptLabel, segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
@@ -240,15 +241,17 @@ function tokNode(t, i, noFuri = false) {
 }
 
 // spans : furigana d'auteur [{start, end, reading}] dans le texte nettoyé
-function renderText(an, box, spans = []) {
+function renderText(an, box, spans = [], kinds = []) {
   box.replaceChildren();
+  let line = 0;
+  const flush = () => { if (p.childNodes.length) box.append(block(p, kinds[line])); p = h("p"); };
   const byStart = new Map(spans.map(s => [s.start, s]));
   const mode = state.settings.furigana;
   let p = h("p"), off = 0;
   const toks = an.tokens;
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
-    if (t.nl) { if (p.childNodes.length) box.append(p); p = h("p"); off += t.len || 1; continue; }
+    if (t.nl) { flush(); line += t.len || 1; off += t.len || 1; continue; }
     const sp = byStart.get(off);
     if (sp) {
       // les tokens qui couvrent exactement la base du ruby
@@ -268,7 +271,31 @@ function renderText(an, box, spans = []) {
     p.append(tokNode(t, i));
     off += t.s.length;
   }
-  if (p.childNodes.length) box.append(p);
+  flush();
+}
+
+// Habille une ligne : titre de section, élément de liste, image avec sa légende.
+function block(p, k) {
+  if (!k) return p;
+  if (k.h) return h(k.h === 2 ? "h2" : "h3", { class: "sec" }, [...p.childNodes]);
+  if (k.li) { p.className = "li"; return p; }
+  const img = h("img", { src: imgUrl(k.img), alt: p.textContent, loading: "lazy", decoding: "async" });
+  const fig = h("figure", {}, h("button", { class: "zoom", "aria-label": "Agrandir l'image", onclick: () => zoomImage(k.img, p.textContent) }, img),
+    h("figcaption", {}, [...p.childNodes]), h("a", { class: "credit", lang: "fr", href: imgPage(k.img), target: "_blank", rel: "noopener", "data-credit": k.img, text: "Auteur et licence : Wikimedia Commons" }));
+  // réseau ou quota : un nouvel essai plus petit, puis un lien, sans jamais faire disparaître la légende
+  let tries = 0;
+  img.addEventListener("error", () => {
+    if (!tries++) return void setTimeout(() => { img.src = imgUrl(k.img, 500); }, 2500);
+    img.parentNode.replaceWith(h("a", { class: "btn alt", lang: "fr", href: imgPage(k.img), target: "_blank", rel: "noopener", style: "display:inline-block;text-decoration:none;font:15px/1.4 var(--ui);letter-spacing:0" }, "Voir l'image sur Wikimedia Commons"));
+  });
+  return fig;
+}
+function zoomImage(file, alt) {
+  const d = h("dialog", { class: "zoomed", "aria-label": "Image agrandie" });
+  d.append(h("div", { class: "zbox" }, h("img", { src: imgUrl(file, 1920), alt })), h("button", { class: "btn", onclick: () => d.close() }, "Fermer"));
+  d.addEventListener("click", e => { if (e.target === d) d.close(); });
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d); d.showModal();
 }
 
 async function renderPage(view) {
@@ -293,12 +320,15 @@ async function renderPage(view) {
       Object.assign(pg, { ai: false, text: ps[0], title: r.t.title, genre: r.t.genre, source: "corpus", textId: r.t.id, pageIdx: 0, pageCount: ps.length });
     }
   }
-  const { plain, spans } = parseRuby(pg.text);
+  const { plain: marked, kinds } = parseMarkup(pg.text);
+  const { plain, spans } = parseRuby(marked);
   const an = await analyze(plain);
   const st = textStats(an);
-  pageState = { an, st, spans, looked: new Set(), opened: Date.now() };
+  pageState = { an, st, spans, kinds, looked: new Set(), opened: Date.now() };
   const box = h("article", { class: "page" + (state.settings.vertical ? " vert" : ""), style: `font-size:${state.settings.fontSize}px${state.settings.font === "gothic" ? ";font-family:var(--ui)" : ""}`, lang: "ja", "aria-label": "Texte à lire" });
-  renderText(an, box, spans);
+  renderText(an, box, spans, kinds);
+  const imgs = kinds.filter(k => k?.img).map(k => k.img);
+  if (imgs.length) loadCredits(imgs).then(c => box.querySelectorAll("[data-credit]").forEach(e => { const t = c.get(e.dataset.credit); if (t) e.textContent = t + " · Wikimedia Commons"; }));
 
   const prog = h("div", { class: "prog", "aria-hidden": "true" }, session.pages.map((_, k) => h("i", { class: k < session.i ? "on" : k === session.i ? "cur" : "" })));
   const covTxt = `couverture estimée ${pct(st.coverage)} · ≈ ${st.newPerSentence.toFixed(1)} nouveauté/phrase`;
@@ -311,7 +341,7 @@ async function renderPage(view) {
   const last = session.i >= session.goal - 1 && session.i === session.pages.length - 1;
   const next = h("button", { class: "btn shu", onclick: () => finishPage(view) }, last ? "Encore une page →" : "Page suivante →");
   const stop = h("button", { class: "btn ghost", onclick: () => finishPage(view, true) }, last ? "Terminer la session" : "Terminer ici");
-  const furiSel = h("select", { "aria-label": "Furigana", onchange: e => { state.settings.furigana = e.target.value; touchCore(); renderText(an, box, spans); } },
+  const furiSel = h("select", { "aria-label": "Furigana", onchange: e => { state.settings.furigana = e.target.value; touchCore(); renderText(an, box, spans, kinds); } },
     [["auto", "Furigana : auto"], ["always", "Furigana : toujours"], ["never", "Furigana : jamais"]].map(([v, l]) => h("option", { value: v, selected: state.settings.furigana === v }, l)));
 
   view.replaceChildren(h("div", { class: "reader" },
@@ -381,7 +411,7 @@ function bindKeys(view, box, an, fbBtns, next) {
     else if (e.key === "f") {
       const order = ["auto", "always", "never"];
       state.settings.furigana = order[(order.indexOf(state.settings.furigana) + 1) % 3]; touchCore();
-      renderText(an, box, pageState?.spans || []);
+      renderText(an, box, pageState?.spans || [], pageState?.kinds || []);
       const sel = document.querySelector('.reader select[aria-label="Furigana"]'); if (sel) sel.value = state.settings.furigana;
       toast("Furigana : " + { auto: "auto", always: "toujours", never: "jamais" }[state.settings.furigana]);
     } else if (e.key === "l" && canSpeak()) speak(an.tokens.map(t => t.s).join(""), 0.85);
@@ -443,7 +473,7 @@ function collectNew(pg, an, looked) {
 function showBilan(view, pg, end, proceed) {
   // d'abord ce que le lecteur a cherché, puis les mots utiles du plus fréquent au plus rare
   const all = [...session.fresh.entries()].map(([key, x]) => ({ key, ...x, useful: isUseful(x.t.rank ?? 40000) }));
-  const words = all.sort((a, b) => b.looked - a.looked || b.useful - a.useful || (a.t.rank ?? 4e4) - (b.t.rank ?? 4e4)).slice(0, 5);
+  const words = all.sort((a, b) => b.looked - a.looked || b.useful - a.useful || (a.t.rank ?? 4e4) - (b.t.rank ?? 4e4)).slice(0, pg.pageCount > 4 ? 8 : 5);
   const inRev = key => { const w = state.words[key]; return w?.s === "learn" && !!(w.manual || w.prio); };
   const add = x => {
     const w = word(x.key, true);
@@ -473,8 +503,8 @@ function showBilan(view, pg, end, proceed) {
     h("p", { class: "mute", text: `Tu connais déjà le sujet : les mots nouveaux seront plus faciles à deviner. ${pct(segStats(up).coverage)} de mots connus.` }),
     h("button", { class: "btn", onclick: async () => {
       const more = [];
-      await pushFrom(more, 99, await segAsText(up), 0);
-      const seg = more.filter(p => String(p.textId) === up.id); // l'original est long : une partie à la fois
+      await pushFrom(more, state.settings.pagesPerSession, await segAsText(up), 0); // la suite s'enchaîne page après page
+      const seg = more;
       session.pages.splice(session.i + 1, 0, ...seg);
       session.goal = Math.max(session.goal, session.i + 1 + seg.length);
       session.pending = null; session.i++; renderPage(view);
@@ -484,7 +514,7 @@ function showBilan(view, pg, end, proceed) {
     h("h1", { style: "font-size:34px" }, "Article terminé"),
     h("p", { class: "mute" }, h("span", { lang: "ja", text: pg.title }), pg.fr ? ` · ${pg.fr}` : ""),
     words.length ? h("section", { class: "card" }, h("h2", { text: words.length > 1 ? `${words.length} mots à retenir` : "Un mot à retenir" }), list, h("div", { class: "row", style: "margin-top:10px" }, addAll))
-      : h("section", { class: "card" }, h("p", { style: "margin:0", text: "Aucun mot nouveau dans cet article." })),
+      : h("section", { class: "card" }, h("p", { style: "margin:0", text: "Aucun mot nouveau dans ces pages." })),
     reread,
     h("div", { class: "row", style: "margin-top:20px" }, h("button", { class: "btn shu", onclick: e => { e.currentTarget.disabled = true; proceed(); } }, end ? "Terminer la session" : "Continuer →"))));
   scrollTo({ top: 0 });

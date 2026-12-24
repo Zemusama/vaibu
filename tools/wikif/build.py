@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """out/*.txt -> wikif.jsonl. Format : « # n | titre ja | titre fr », puis pour chaque version une ligne « 5 »…« 1 » suivie de ses paragraphes."""
 import re,glob,json,sys,os
+sys.path.insert(0,'/home/claude/simple')
 sys.path.insert(0,'/home/claude/vaibu/tools')
 R=dict(l.split() for l in open('/home/claude/simple/ruby.txt') if l.strip())
 WC=json.load(open('/home/claude/vaibu/tools/wikicats.json'))['items']
@@ -20,19 +21,41 @@ def orig(t):
     while P and not re.search(r'[。」）]$',P[-1]): P.pop()
     return '\n'.join(P)
 A=[];cur=None;lv=None
-for f in sorted(glob.glob('/home/claude/simple/out/a*.txt')):
+import wiki
+CODE={'5':'5','4':'4','3':'3','m':'m','2':'2','1':'1'}; LAB={'5':'N5','4':'N4','3':'N3','m':'N3-N2','2':'N2'}
+B={}
+for f in sorted(glob.glob('/home/claude/simple/out/*.txt')):   # a* : premiers textes courts ; b* : articles complets, qui les remplacent
     for l in open(f):
         l=l.rstrip('\n')
-        if l.startswith('# '): n,t,fr=[x.strip() for x in l[2:].split('|')]; cur=dict(n=int(n),t=t,fr=fr,v={}); A.append(cur)
-        elif re.fullmatch('[1-5]',l): lv=int(l); cur['v'][lv]=[]
+        if l.startswith('# '):
+            n,t,fr=[x.strip() for x in l[2:].split('|')]; cur=dict(n=int(n),t=t,fr=fr,v={},full='/b' in f); assert t not in B or B[t]['n']==cur['n'],t; B[t]=cur
+        elif l in CODE: lv=l; cur['v'][lv]=[]
         elif l.strip(): cur['v'][lv].append(l.strip())
-assert len({a['n'] for a in A})==len(A) and len({a['t'] for a in A})==len(A),'doublon'
+A=sorted(B.values(),key=lambda a:a['n']); assert len({a['n'] for a in A})==len(A),'doublon'
+IMG=json.load(open('/home/claude/simple/imgs.json'))
+def mark(l,imgs,a,k):
+    if l.startswith('++ '): return '### '+l[3:]
+    if l.startswith('+ '): return '## '+l[2:]
+    m=re.match(r'!(\d+) (.+)',l)
+    if m: assert int(m[1])<=len(imgs),(a['t'],k,l); return f'〔img:{imgs[int(m[1])-1][0]}〕{m[2]}'
+    return l
+def original(t):
+    try: return wiki.convert(wiki.load(t)['wt'])
+    except FileNotFoundError: return None
 with open('/home/claude/simple/wikif.jsonl','w') as o:
     for a in A:
-        assert set(a['v'])>={2,3,4,5},a['t']
-        for k in (5,4,3,2):
-            t=RX.sub(lambda m:f'｜{m[0]}《{R[m[0]]}》','\n'.join(a['v'][k]))
-            o.write(json.dumps(dict(id=f"wf{a['n']}-{k}",title=a['t'],fr=a['fr'],main=f'N{k}',wc=OV.get(a['t']) or WC.get(a['t']) or 'm',links=links.get(a['t'],0),url='https://ja.wikipedia.org/wiki/'+a['t'],text=t),ensure_ascii=False)+'\n')
-        # dernier niveau : le vrai article, mot pour mot (seuls la bibliographie et les renvois techniques sont retirés)
-        o.write(json.dumps(dict(id=f"wf{a['n']}-1",title=a['t'],fr=a['fr'],main='Original',wc=OV.get(a['t']) or WC.get(a['t']) or 'm',links=links.get(a['t'],0),url='https://ja.wikipedia.org/wiki/'+a['t'],text=orig(a['t'])),ensure_ascii=False)+'\n')
-print(len(A),'articles',5*len(A),'textes', {a['t']:OV.get(a['t']) or WC.get(a['t']) for a in A})
+        need=set('543m2') if a['full'] else set('5432'); assert set(a['v'])-{'1'}==need,(a['t'],set(a['v']))
+        L=original(a['t']); imgs=wiki.images(L) if L else []
+        if a['full']:
+            H=[sum(l.startswith('+') for l in a['v'][k]) for k in '543m2']; I=[sum(l.startswith('!') for l in a['v'][k]) for k in '543m2']
+            print(f"{a['t']} : titres {H}, images {I}/{len(imgs)}, caractères",[sum(map(len,a['v'][k])) for k in '543m2'],'original',sum(map(len,L)))
+        base=dict(title=a['t'],fr=a['fr'],wc=OV.get(a['t']) or WC.get(a['t']) or 'm',links=links.get(a['t'],0),url='https://ja.wikipedia.org/wiki/'+a['t'])
+        for k in '543m2':
+            if k not in a['v']: continue
+            a['v'][k]=[l for l in a['v'][k] if not (l.startswith('!') and IMG.get(imgs[int(re.match(r'!(\d+)',l)[1])-1][0]) is False)]
+            t=RX.sub(lambda m:f'｜{m[0]}《{R[m[0]]}》','\n'.join(l if l.startswith('〔') else l for l in [mark(l,imgs,a,k) for l in a['v'][k]]))
+            t=re.sub(r'〔img:[^〕]*〕',lambda m:re.sub(r'｜([^《]*)《[^》]*》',r'\1',m[0]),t)  # pas de furigana dans les noms de fichiers
+            o.write(json.dumps(dict(base,id=f"wf{a['n']}-{k}",main=LAB[k],text=t),ensure_ascii=False)+'\n')
+        if L: L=[l for l in L if not (l.startswith('〔img:') and IMG.get(re.match('〔img:([^〕]+)',l)[1]) is False)]
+        o.write(json.dumps(dict(base,id=f"wf{a['n']}-1",main='Original',text='\n'.join(L) if L else orig(a['t'])),ensure_ascii=False)+'\n')
+print(len(A),'articles','articles complets :',sum(a['full'] for a in A))

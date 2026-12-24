@@ -1,0 +1,36 @@
+// Mise en forme légère des articles, ligne par ligne :
+//   « ## Titre » / « ### Sous-titre » ;  « ・élément de liste » ;  « 〔img:Nom du fichier.jpg〕Légende » (fichier Wikimedia Commons)
+// Les marques sont retirées avant l'analyse ; titres et légendes restent du texte lisible au dictionnaire.
+const LINE = /^(?:(#{2,3}) |〔img:([^〕]+)〕)/;
+export const isMarked = l => LINE.test(l);
+export function parseMarkup(text) {
+  const kinds = [];
+  const plain = text.split("\n").map(l => {
+    const m = LINE.exec(l);
+    kinds.push(m ? (m[1] ? { h: m[1].length } : { img: m[2] }) : l.startsWith("・") ? { li: true } : null);
+    return m ? l.slice(m[0].length) || "図" : l;
+  }).join("\n");
+  return { plain, kinds };
+}
+export const stripMarkup = text => (/^(#{2,3} |〔img:)/m.test(text) ? parseMarkup(text).plain : text);
+
+const enc = f => encodeURIComponent(f.replace(/ /g, "_"));
+export const imgUrl = (f, w = 960) => `https://commons.wikimedia.org/wiki/Special:FilePath/${enc(f)}?width=${w}`;
+export const imgPage = f => `https://commons.wikimedia.org/wiki/File:${enc(f)}`;
+
+// Auteur et licence de chaque image, demandés à Commons au moment de l'affichage.
+const credits = new Map();
+const plainText = html => new DOMParser().parseFromString(html || "", "text/html").body.textContent.replace(/\s+/g, " ").trim();
+export async function loadCredits(files) {
+  const todo = [...new Set(files)].filter(f => !credits.has(f)).slice(0, 50);
+  if (todo.length) try {
+    const u = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=imageinfo&iiprop=extmetadata&iiextmetadatafilter=Artist|LicenseShortName&titles=" + encodeURIComponent(todo.map(f => "File:" + f).join("|"));
+    const j = await (await fetch(u)).json();
+    const norm = new Map((j.query.normalized || []).map(n => [n.to, n.from]));
+    for (const p of j.query.pages || []) {
+      const m = p.imageinfo?.[0]?.extmetadata; if (!m) continue;
+      credits.set((norm.get(p.title) || p.title).replace(/^File:/, ""), [plainText(m.Artist?.value).slice(0, 80), plainText(m.LicenseShortName?.value)].filter(Boolean).join(" · "));
+    }
+  } catch { /* hors ligne ou limite atteinte : le lien vers la page Commons suffit */ }
+  return credits;
+}

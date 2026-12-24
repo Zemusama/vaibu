@@ -816,7 +816,7 @@ function adaptedSection(view) {
   const has = new Set(rows.map(r => r.w.theme));
   draw();
   return h("section", { class: "sect", id: "wikipedia-adapte" }, h("h2", { text: `Wikipédia à ton niveau (${fmtInt(arts.length)} articles)` }),
-    h("p", { class: "small mute", text: "Des articles du Wikipédia japonais réécrits par Claude en quatre niveaux, de N5 à N2, avec l'article original comme dernier palier. « Lire » ouvre la version la plus proche de ton vocabulaire ; tu peux en changer à tout moment." }),
+    h("p", { class: "small mute", text: "Des articles du Wikipédia japonais réécrits par Claude, de N5 à N2, avec l'article original comme dernier palier. Les nouveaux articles sont complets, avec leurs images et un niveau intermédiaire N3-N2. « Lire » ouvre la version la plus proche de ton vocabulaire ; tu peux en changer à tout moment." }),
     h("div", { class: "row", style: "margin-bottom:10px" }, pick("Sujet", [["all", "Tous les sujets"], ...THEMES.filter(([k]) => has.has(k))], v => { cat = v; }),
       pick("Tri", [["fit", "Les plus utiles pour mon vocabulaire"], ["easy", "Les plus faciles"], ["known", "Les plus consultés"]], v => { order = v; }),
       h("input", { type: "text", placeholder: "Titre, en japonais ou en français", "aria-label": "Chercher un article adapté", oninput: debounce(e => { q = e.target.value.trim(); shown = STEP; draw(); }, 300) })), nRes, box, more);

@@ -19,6 +19,7 @@ const { tokensFromRaw } = await import(path.join(ROOT, "js/nlp.js"));
 const { jreadability } = await import(path.join(ROOT, "js/readability.js"));
 const { GRAMMAR } = await import(path.join(ROOT, "js/grammar.js"));
 const { stripRuby } = await import(path.join(ROOT, "js/ruby.js"));
+const { stripMarkup } = await import(path.join(ROOT, "js/markup.js"));
 const { cleanText } = await import(path.join(HERE, "clean_text.mjs"));
 
 const argv = process.argv.slice(2);
@@ -66,9 +67,9 @@ for (const { f, src } of inputs) {
     // tout l'article est conservé ; seul le premier extrait sert à estimer la difficulté
     a.text = cleanText(a.text, src);
     if (a.text.length < (src === "wikif" ? 60 : src === "ia" ? 120 : 300)) continue;
-    const pieces = segment(a.text);
+    const pieces = src === "wikif" ? [a.text] : segment(a.text); // article adapté ou original : d'un seul tenant, le lecteur fait les pages
     a.text = pieces[0];
-    const an = analyze(stripRuby(a.text)); // furigana d'auteur (｜base《lecture》) gardés dans le texte, retirés pour l'analyse
+    const an = analyze(stripRuby(stripMarkup(a.text))); // furigana d'auteur (｜base《lecture》) gardés dans le texte, retirés pour l'analyse
     const lem = new Map();
     let tok = 0;
     for (const t of an.tokens) {
@@ -88,7 +89,7 @@ for (const { f, src } of inputs) {
     const id = a.id || `${PFX[src] || "x" + src.slice(0, 3)}${T()}-${n}`; // a.id : identifiant stable fourni (versions adaptées)
     const rd = jreadability(an);
     prof.write(JSON.stringify({
-      id, src, title: a.title, url: a.url, main: a.main, links: a.links, chars: stripRuby(a.text).length, tok,
+      id, src, title: a.title, url: a.url, main: a.main, links: a.links, chars: stripRuby(stripMarkup(a.text)).length, tok,
       sent: an.sentences.filter(s => s.trim()).length, rd: rd ? +rd.score.toFixed(2) : null,
       gram: GRAMMAR.map(([, , re], i) => (re.test(a.text) ? i : -1)).filter(i => i >= 0),
       file: shardName(shardNo), lem: [...lem], parts: pieces.length, url: a.url, date: a.date, wc: a.wc, fr: a.fr

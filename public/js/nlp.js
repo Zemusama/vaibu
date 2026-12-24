@@ -61,7 +61,7 @@ export function tokensFromRaw(raw) {
   const sentences = [""];
   let sent = 0;
   for (const [s, pos, pd, basic, reading] of raw) {
-    if (s === "\n" || /^\n+$/.test(s)) { tokens.push({ s: "\n", nl: true, sent, len: s.length }); continue; }
+    if (s === "\n" || /^\n+$/.test(s)) { tokens.push({ s: "\n", nl: true, sent, len: s.length }); if (sentences[sent].trim()) { sent++; sentences.push(""); } continue; } // une ligne = au moins une phrase (titres, légendes, listes)
     const b = basic && basic !== "*" ? basic : s;
     const r = kataToHira(reading);
     const t = { s, pos, pd, b, r, sent };
@@ -99,7 +99,9 @@ export function paginate(text, chars = 450) {
   let cur = [];
   let n = 0;
   for (const p of paras) {
-    if (n && n + p.length > chars * 1.35) { pages.push(cur.join("\n")); cur = []; n = 0; }
+    // un titre ou une image commence une page plutôt que de finir la précédente
+    const mark = /^(#{2,3} |〔img:)/.test(p);
+    if (n && (n + p.length > chars * 1.35 || mark && n > chars * 0.8)) { pages.push(cur.join("\n")); cur = []; n = 0; }
     if (p.length > chars * 1.6) {
       // paragraphe très long : coupe sur les phrases
       let chunk = "";
@@ -114,7 +116,7 @@ export function paginate(text, chars = 450) {
       continue;
     }
     cur.push(p); n += p.length;
-    if (n >= chars) { pages.push(cur.join("\n")); cur = []; n = 0; }
+    if (n >= chars && !mark) { pages.push(cur.join("\n")); cur = []; n = 0; }
   }
   if (cur.length) {
     if (pages.length && n < chars * 0.3) pages[pages.length - 1] += "\n" + cur.join("\n");
