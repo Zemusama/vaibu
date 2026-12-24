@@ -6,7 +6,7 @@ import { loadDict } from "./dict.js";
 import { initTokenizer, analyze } from "./nlp.js";
 import { setCorpus, currentSession } from "./reader.js";
 import { loadRealIndex, loadSentences, loadLite } from "./real.js";
-import { reviewQueue } from "./srs.js";
+import { initFc, dueTotal, onFc } from "./fc.js";
 import * as V from "./views.js";
 
 const BASE = new URL("../", import.meta.url).href;
@@ -25,9 +25,9 @@ function route() {
 }
 
 export function updateBadge() {
-  const n = reviewQueue().length;
+  const n = dueTotal();
   const b = $("#revBadge");
-  b.hidden = !n; b.textContent = n;
+  b.hidden = !n; b.textContent = n > 999 ? "999+" : n;
 }
 
 async function boot() {
@@ -64,6 +64,8 @@ async function boot() {
     if (S.source === "ai") S.source = "wikif"; // banque de textes masquée pour l'instant
   };
   wikiDefault();
+  onFc(m => { if (m.ready || m.synced) updateBadge(); });
+  await initFc();
   route();
   // corpus réel puis phrases Tatoeba en arrière-plan : l'app est utilisable tout de suite
   const idle = () => ["#lire", "#bibliotheque", "#niveau", ""].includes(location.hash) && !currentSession();

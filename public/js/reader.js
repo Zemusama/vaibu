@@ -12,6 +12,7 @@ import { matchPosition } from "./align.js";
 import { trackReading, savedLine } from "./scrollread.js";
 import { parseMarkup, imgUrl, imgPage, loadCredits } from "./markup.js";
 import { textVocab, vocabBonus, isUseful } from "./vocab.js";
+import { addWordCard, noteForWord } from "./fc.js";
 import { parseRuby, stripRuby } from "./ruby.js";
 import { isHidden, adaptVersions, bestVersion, adaptLabel, segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
 
@@ -561,14 +562,15 @@ function showBilan(view, pg, end, proceed) {
   // d'abord ce que le lecteur a cherché, puis les mots utiles du plus fréquent au plus rare
   const all = [...session.fresh.entries()].map(([key, x]) => ({ key, ...x, useful: isUseful(x.t.rank ?? 40000) }));
   const words = all.sort((a, b) => b.looked - a.looked || b.useful - a.useful || (a.t.rank ?? 4e4) - (b.t.rank ?? 4e4)).slice(0, pg.full || pg.pageCount > 4 ? 8 : 5);
-  const inRev = key => { const w = state.words[key]; return w?.s === "learn" && !!(w.manual || w.prio); };
+  const inRev = key => !!noteForWord(key);
   const add = x => {
     const w = word(x.key, true);
     w.s = "learn"; w.manual = true; w.prio ||= Date.now(); if (x.sent) w.ctx ||= x.sent.slice(0, 90);
     ensureCard(w); touchWord(x.key);
+    addWordCard(x.key, { sent: x.sent.slice(0, 200), surface: x.t.s, title: pg.title || "", url: pg.url || "" });
   };
   const list = h("ul", { style: "list-style:none;padding:0;margin:0" });
-  const addAll = h("button", { class: "btn alt", onclick: () => { words.forEach(x => inRev(x.key) || add(x)); draw(); } }, "Tout ajouter à mes révisions");
+  const addAll = h("button", { class: "btn alt", onclick: () => { words.forEach(x => inRev(x.key) || add(x)); draw(); } }, "Tout ajouter à mes flashcards");
   const draw = () => {
     list.replaceChildren(...words.map(x => {
       const e = x.t.entry, on = inRev(x.key), at = x.sent.indexOf(x.t.s);
@@ -577,7 +579,7 @@ function showBilan(view, pg, end, proceed) {
           h("div", {}, h("b", { lang: "ja", style: "font-family:var(--jp);font-size:20px", text: x.key }), e.r[0] !== x.key ? h("span", { lang: "ja", class: "mute", style: "margin-left:8px", text: e.r[0] }) : null,
             h("span", { style: "margin-left:10px", text: e.s[0][1].split(";").slice(0, 2).join(";") })),
           h("div", { lang: "ja", class: "mute", style: "font-family:var(--jp);margin-top:4px" }, at < 0 ? x.sent : [x.sent.slice(0, at), h("b", { style: "color:var(--ink)", text: x.t.s }), x.sent.slice(at + x.t.s.length)])),
-        on ? h("span", { class: "small mute", text: "Dans tes révisions" }) : h("button", { class: "btn alt", "aria-label": `Ajouter ${x.key} à mes révisions`, onclick: () => { add(x); draw(); } }, "Ajouter"));
+        on ? h("span", { class: "small mute", text: "Dans tes flashcards" }) : h("button", { class: "btn alt", "aria-label": `Ajouter ${x.key} à mes flashcards`, onclick: () => { add(x); draw(); } }, "Ajouter"));
     }));
     addAll.hidden = words.every(x => inRev(x.key));
   };
@@ -858,7 +860,7 @@ function fillPop(t, an) {
   const act = (label, fn) => h("button", { onclick: ev => { ev.stopPropagation(); fn(); fillPop(t, an); refreshClasses(an); } }, label);
   kids.push(h("div", { class: "acts" },
     act("Je connais", () => { const x = word(t.key, true); x.s = "known"; x.src = "manual"; x.kt = Date.now(); delete x.prio; touchWord(t.key); }),
-    act("À apprendre", () => { const x = word(t.key, true); x.s = "learn"; x.prio = Date.now(); x.manual = true; if (!x.ctx) x.ctx = (an.sentences[t.sent] || "").trim().slice(0, 90); ensureCard(x); touchWord(t.key); }),
+    act(noteForWord(t.key) ? "Déjà en flashcard" : "+ Flashcard", () => { const x = word(t.key, true); x.s = "learn"; x.prio = Date.now(); x.manual = true; if (!x.ctx) x.ctx = (an.sentences[t.sent] || "").trim().slice(0, 90); ensureCard(x); touchWord(t.key); const pg = session?.pages[session.i]; addWordCard(t.key, { sent: (an.sentences[t.sent] || "").trim().slice(0, 200), surface: t.s, title: pg?.title || "", url: pg?.url || "" }); }),
     act("Ignorer", () => { const x = word(t.key, true); x.s = "ign"; touchWord(t.key); }),
     canSpeak() ? h("button", { onclick: ev => { ev.stopPropagation(); speak(reading || head, 0.8); } }, "Écouter") : null,
     h("a", { class: "small", style: "align-self:center;margin-left:auto", href: "https://jisho.org/search/" + encodeURIComponent(head), target: "_blank", rel: "noopener" }, "Jisho ↗")));

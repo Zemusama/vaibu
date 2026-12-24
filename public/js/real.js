@@ -4,7 +4,7 @@
 import { state } from "./store.js";
 import { pKnown, userJlpt, pPrior, targetCoverage } from "./model.js";
 import { GRAMMAR } from "./grammar.js";
-import { setVocab } from "./vocab.js";
+import { setVocab, vocabGap } from "./vocab.js";
 
 let index = null, base = "";
 const shards = new Map();
@@ -12,7 +12,7 @@ const shards = new Map();
 // Les fichiers du corpus sont stockés compressés (gzip + base64, « .gz.txt ») pour tenir dans
 // la limite d'hébergement ; repli sur le .json brut en local.
 // Version des données : change à chaque déploiement (deploy.sh), pour ne jamais mélanger un vieux catalogue en cache et des textes récents.
-export const DATA_V = "202612242347";
+export const DATA_V = "202612250021";
 async function gunzipJson(u) {
   if (typeof DecompressionStream !== "undefined") {
     try { return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); } catch {}
@@ -150,10 +150,10 @@ function liteStats(seg) {
   const lt = Math.log(state.profile.theta);
   const userLvl = userJlpt() ?? 6;
   const grammar = seg.gram.map(i => ({ lvl: GRAMMAR[i][0], name: GRAMMAR[i][1] }));
-  const nps = interp(seg.nps, lt) / 100;
+  const g = vocabGap(seg.id), unk = Math.max(0, interp(seg.nps, lt) / 100 * seg.sent - (g?.flips || 0)), nps = unk / Math.max(1, seg.sent);
   return {
-    coverage: interp(seg.cov, lt) / 1000, newPerSentence: nps,
-    unknownCount: Math.round(nps * seg.sent), dueWords: [],
+    coverage: Math.max(0, Math.min(1, interp(seg.cov, lt) / 1000 + (g?.cov || 0))), newPerSentence: nps,
+    unknownCount: Math.round(unk), dueWords: [],
     grammar, hardGrammar: grammar.filter(g => g.lvl < userLvl), chars: seg.chars
   };
 }

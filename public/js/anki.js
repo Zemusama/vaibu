@@ -49,7 +49,7 @@ export function applyImported(rows, { src = "anki", minIvl = 21, allKnown = fals
 
 // ---------- lecture d'un paquet Anki (.apkg / .colpkg) ----------
 let sqlP = null;
-function loadSql() {
+export function loadSql() {
   if (sqlP) return sqlP;
   sqlP = new Promise((res, rej) => {
     const s = document.createElement("script");

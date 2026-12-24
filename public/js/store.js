@@ -6,6 +6,8 @@ const LS_KEY = "vaibu.v1";
 const SHARDS = 16;
 
 export const DEFAULT_SETTINGS = {
+  fcLevel: true,            // les flashcards comptent pour le choix des textes
+  fcAuto: true,             // un mot recherché plusieurs fois devient une flashcard
   hiddenSrs: true,          // SRS caché basé sur les recherches au dictionnaire
   retention: 0.9,           // rétention visée par FSRS
   lookupThreshold: 3,       // n recherches -> mot « prioritaire » (révision explicite)

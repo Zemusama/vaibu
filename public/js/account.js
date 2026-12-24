@@ -62,3 +62,9 @@ export async function accountDb() {
     }),
   };
 }
+
+// Accès direct aux tables des flashcards (js/fc.js) ; null si on n'est pas connecté.
+export async function accountClient() {
+  const user = await currentUser();
+  return user ? { c: await sb(), uid: user.id } : null;
+}

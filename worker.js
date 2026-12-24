@@ -1,10 +1,13 @@
-// Cloudflare Worker : sert le site statique (public/) et relaie quelques appels en lecture seule vers l'API jpdb.io.
+// Cloudflare Worker : sert le site statique (public/), reçoit les cartes de Yomitan (anki-bridge.js) et relaie quelques appels en lecture seule vers l'API jpdb.io.
 // La clé jpdb de l'utilisateur transite dans l'en-tête Authorization de sa requête ; elle n'est ni stockée ni journalisée.
+import { ankiBridge } from "./anki-bridge.js";
+
 const JPDB_ALLOWED = new Set(["ping", "list-user-decks", "list-special-decks", "deck/list-vocabulary", "lookup-vocabulary"]);
 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === "/anki" || url.pathname.startsWith("/anki/")) return ankiBridge(req, url); // Yomitan -> flashcards
     if (url.pathname.startsWith("/api/jpdb/")) {
       const path = url.pathname.slice("/api/jpdb/".length);
       const origin = req.headers.get("Origin");

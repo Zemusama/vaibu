@@ -2,6 +2,7 @@
 // difficulté d'un texte pour CET utilisateur (couverture lexicale, i+1), lisibilité générale.
 import { state, touchCore } from "./store.js";
 import { retrievability } from "./srs.js";
+import { fcInfo, fcOn } from "./fc.js";
 import { clamp, hasKanji, isKanaOnly, dayKey, jlptFromVocab } from "./util.js";
 import { detectGrammar } from "./grammar.js";
 
@@ -20,8 +21,11 @@ export function priorFor(t, theta = state.profile.theta) {
 export function pKnown(t) {
   const w = state.words[t.key];
   const p0 = priorFor(t);
+  if (w?.s === "known" || w?.s === "ign") return 1;
+  // ce que disent les flashcards (paquets Anki importés, mots envoyés par Yomitan…), si l'utilisateur l'autorise
+  const f = fcOn() ? fcInfo(t.key) : null;
+  if (f?.p != null && !(w?.s === "learn" && (w.c?.last_review || 0) > f.lr)) return f.lr ? f.p : Math.min(p0, f.p);
   if (!w) return p0;
-  if (w.s === "known" || w.s === "ign") return 1;
   if (w.s === "learn") {
     const r = retrievability(w);
     return r == null ? 0.25 : clamp(r * 0.9, 0.05, 0.95);
@@ -44,7 +48,7 @@ export function textStats(an) {
     unknown += 1 - p;
     if (p < 0.5) uniqUnknown.set(t.key, t);
     const w = state.words[t.key];
-    if (w?.s === "learn") due.add(t.key);
+    if (w?.s === "learn" || (fcOn() && fcInfo(t.key)?.learning)) due.add(t.key);
   }
   const sentences = Math.max(1, an.sentences.filter(s => s.trim()).length);
   const text = an.tokens.map(t => t.s).join("");

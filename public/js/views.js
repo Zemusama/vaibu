@@ -4,7 +4,9 @@ import { state, today, touchCore, touchWord, word, resetAll, importState, getSyn
 import { accountsEnabled, signIn, signUp, signOut } from "./account.js";
 import { startSession, resumeSession, currentSession, rankTexts, rankedPool, corpus, libraryTexts, statusFr, kpi, relDay, vocabReason } from "./reader.js";
 import { pKnown, pPrior, targetCoverage, userJlpt, setTheta, PRIOR_BY_JLPT, textStats, fitScore } from "./model.js";
-import { reviewQueue, review, preview, Rating, retrievability, ensureCard, dueWords } from "./srs.js";
+import { retrievability, ensureCard, dueWords } from "./srs.js";
+import { FC, addWordCard, fcLogout, dueTotal } from "./fc.js";
+import { viewFlashcards, setWordsView } from "./fcviews.js";
 import { allEntries, allKanji, entryKey, lookup, kanjiInfo } from "./dict.js";
 import { createTest, profilePrior, applyProfile, Q_DEFAULT, CAN_DO, loadPseudo, currentQ, fmtRange } from "./level.js";
 import { syncWaniKani, applyWaniKaniWords, WK_CONSOLE_SNIPPET } from "./wk.js";
@@ -177,8 +179,9 @@ function textRow(r, view) {
 // =====================================================================
 // RÉVISIONS
 // =====================================================================
-export function viewRevisions(view) {
-  const q = reviewQueue();
+export const viewRevisions = view => viewFlashcards(view);
+setWordsView(viewWords);
+function viewWords(view) {
   const all = Object.entries(state.words);
   const learning = all.filter(([, w]) => w.s === "learn");
   const prio = learning.filter(([, w]) => w.prio || w.manual);
@@ -199,7 +202,7 @@ export function viewRevisions(view) {
         h("td", { class: "small" }, `${statusFr(w)}`, h("br"), `${w.lk || 0} recherche(s)`, R != null ? ` · R ${pct(R)}` : "", w.c && w.s === "learn" ? h("div", { class: "mute", text: "révision " + relDay(w.c.due) }) : null),
         h("td", {}, h("div", { class: "row", style: "gap:4px" },
           w.s !== "known" ? b("Connu", () => { w.s = "known"; w.src = "manual"; w.kt = Date.now(); delete w.prio; }) : b("À revoir", () => { w.s = "learn"; ensureCard(w); }),
-          w.s === "learn" && !(w.prio || w.manual) ? b("Prioritaire", () => { w.prio = Date.now(); }) : null,
+          w.s === "learn" && !(w.prio || w.manual) ? b("Créer une flashcard", () => { w.prio = Date.now(); addWordCard(k, { sent: w.ctx || "" }); }) : null,
           w.s !== "ign" ? b("Ignorer", () => { w.s = "ign"; }) : null,
           b("Retirer", () => { delete state.words[k]; }))));
     }));
@@ -207,61 +210,18 @@ export function viewRevisions(view) {
   };
   const tabs = h("div", { class: "fb" }, [["learn", "En apprentissage"], ["prio", "Prioritaires"], ["known", "Acquis"], ["ign", "Ignorés"]].map(([f, l]) => h("button", { "aria-pressed": String(f === filter), onclick: e => { filter = f; tabs.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === e.currentTarget))); drawTable(); } }, l)));
   view.replaceChildren(
-    h("h1", { style: "font-size:38px", text: "Révisions" }),
     h("p", { class: "mute", style: "max-width:70ch" }, state.settings.hiddenSrs
-      ? `Le SRS caché tourne en arrière-plan : chaque recherche au dictionnaire compte comme un oubli, chaque rencontre sans recherche comme une réussite (FSRS-6, rétention visée ${pct(state.settings.retention)}). Les mots recherchés ${state.settings.lookupThreshold} fois deviennent prioritaires et passent aussi en révision explicite ci-dessous.`
-      : "Le SRS intégré est désactivé (Réglages). Les recherches restent enregistrées : exporte-les vers Anki si tu utilises ton propre système."),
+      ? `Le SRS caché tourne en arrière-plan : chaque recherche au dictionnaire compte comme un oubli, chaque rencontre sans recherche comme une réussite (FSRS-6, rétention visée ${pct(state.settings.retention)}). Ce suivi sert à choisir tes textes ; les cartes à réviser sont dans tes paquets.`
+      : "Le SRS intégré est désactivé (Réglages). Les recherches restent enregistrées."),
     h("div", { class: "grid g4", style: "margin:16px 0" },
-      kpi(fmtInt(q.length), "cartes à réviser maintenant"),
       kpi(fmtInt(hiddenDue), "mots dus dans le SRS caché (réinjectés dans les textes)"),
       kpi(fmtInt(learning.length), `en apprentissage (dont ${prio.length} prioritaires)`),
       kpi(fmtInt(acquired.length), "acquis via le SRS")),
-    h("div", { class: "row" },
-      h("button", { class: "btn shu", disabled: !q.length, onclick: () => runReviews(view) }, q.length ? `Réviser ${q.length} carte(s)` : "Aucune carte due"),
-      h("button", { class: "btn ghost", onclick: () => exportAnki() }, "Exporter pour Anki (TSV)")),
     h("div", { class: "sect" },
       h("div", { class: "row", style: "justify-content:space-between" }, tabs,
         h("input", { type: "text", placeholder: "Chercher un mot", "aria-label": "Chercher un mot", oninput: debounce(e => { search = e.target.value.trim(); drawTable(); }, 200) })),
       h("div", { class: "scroll", style: "margin-top:10px" }, h("table", { class: "stack" }, h("thead", {}, h("tr", {}, h("th", { text: "Mot" }), h("th", { text: "Sens et contexte" }), h("th", { text: "Suivi" }), h("th", { text: "Actions" }))), tbody))));
   drawTable();
-}
-
-function runReviews(view) {
-  const queue = reviewQueue();
-  let i = 0, done = 0;
-  const box = h("div", { class: "reader" });
-  view.replaceChildren(box);
-  const show = () => {
-    if (i >= queue.length) {
-      box.replaceChildren(h("h1", { text: "Révisions terminées" }), h("p", { class: "mute", text: `${done} carte(s) révisée(s).` }), h("a", { class: "btn", href: "#lire", style: "text-decoration:none;display:inline-flex;align-items:center" }, "Retour à la lecture"));
-      return;
-    }
-    const [k, w] = queue[i];
-    const e = ent(k);
-    const ctx = w.ctx || "";
-    const ctxNode = h("p", { lang: "ja", style: "font-family:var(--jp);font-size:20px;line-height:2" });
-    const at = ctx.indexOf(k);
-    if (at >= 0) ctxNode.append(ctx.slice(0, at), h("b", { style: "color:var(--shu)", text: k }), ctx.slice(at + k.length)); else ctxNode.textContent = ctx;
-    const back = h("div", { hidden: true },
-      h("p", { lang: "ja", style: "font-size:22px;margin:0", text: e ? e.r[0] : "" }),
-      h("p", { text: e ? e.s.map(s => s[1]).slice(0, 3).join(" ・ ") : "(pas de définition embarquée)" }));
-    const iv = preview(w);
-    const btns = h("div", { class: "row", hidden: true }, [[Rating.Again, "Oublié", "shu"], [Rating.Hard, "Difficile", "ghost"], [Rating.Good, "Correct", ""], [Rating.Easy, "Facile", "alt"]].map(([r, l, c]) =>
-      h("button", { class: "btn " + c, onclick: () => { review(k, r); today().reviews++; done++; i++; show(); } }, l, h("span", { class: "small", style: "opacity:.75;margin-left:6px", text: relDay(+iv[r]) }))));
-    const reveal = h("button", { class: "btn", onclick: () => { back.hidden = false; btns.hidden = false; reveal.remove(); } }, "Afficher la réponse");
-    box.replaceChildren(
-      h("p", { class: "small mute", text: `Carte ${i + 1}/${queue.length}` }),
-      h("div", { class: "page", style: "min-height:0;text-align:center" },
-        h("div", { lang: "ja", style: "font-size:56px;line-height:1.3", text: k }), ctxNode, back),
-      h("div", { class: "row", style: "margin-top:16px;justify-content:center" }, reveal, btns));
-  };
-  show();
-}
-
-function exportAnki() {
-  const rows = Object.entries(state.words).filter(([, w]) => w.s === "learn" || w.lk);
-  const lines = rows.map(([k, w]) => { const e = ent(k); return [k, e?.r[0] || "", e ? e.s.map(s => s[1]).slice(0, 3).join(" / ") : "", w.ctx || "", w.lk || 0].map(x => String(x).replace(/[\t\n]/g, " ")).join("\t"); });
-  saveFile("vaibu-mots.tsv", "#separator:tab\n#columns:Mot\tLecture\tSens\tContexte\tRecherches\n" + lines.join("\n"), "text/tab-separated-values");
 }
 
 // =====================================================================
@@ -932,7 +892,7 @@ function prepare(t, st, box) {
       h("div", { class: "row" }, top.map(({ n, tok }) => h("button", { class: "chip", title: tok.entry ? gloss1(tok.entry) : "", onclick: e => {
         const w = word(tok.key, true); w.s = "learn"; w.manual = true; w.prio = Date.now();
         const sIdx = tok.sent; w.ctx = (an.sentences[sIdx] || "").trim().slice(0, 90);
-        ensureCard(w); touchWord(tok.key); e.currentTarget.disabled = true;
+        ensureCard(w); touchWord(tok.key); addWordCard(tok.key, { sent: w.ctx, surface: tok.s, title: t.title || "" }); e.currentTarget.disabled = true;
       } }, h("span", { lang: "ja", text: tok.key }), h("span", { class: "mute", text: `×${n}` })))),
       h("p", { class: "small mute", text: "Clique pour ajouter un mot à tes révisions avant de lire." }));
   });
@@ -1055,6 +1015,7 @@ export function accountCard() {
     return h("section", { class: "card", id: "account", style: "margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between" },
       h("div", {}, h("h2", { text: "Compte" }), h("p", { class: "small", text: `Connecté : ${email} · ta progression est sauvegardée en ligne et suit ton compte sur tous tes appareils.` })),
       h("button", { class: "btn", text: "Se déconnecter", onclick: async () => {
+        if (await fcLogout()) return toast("Des flashcards ne sont pas encore sauvegardées en ligne. Réessaie avec une connexion.");
         await logoutReset(); await signOut(); toast("Déconnecté"); location.hash = "#lire"; location.reload();
       } }));
   }

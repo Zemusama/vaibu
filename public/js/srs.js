@@ -6,7 +6,7 @@ import { state, word, touchWord, today, touchDays } from "./store.js";
 const F = window.FSRS;
 let scheduler = null, schedRet = null;
 
-function sched() {
+export function sched() {
   const ret = state.settings.retention;
   if (!scheduler || schedRet !== ret) {
     scheduler = F.fsrs(F.generatorParameters({ request_retention: ret, enable_fuzz: true, maximum_interval: 3650 }));
@@ -17,7 +17,7 @@ function sched() {
 
 export const Rating = F.Rating;
 
-const toCard = c => ({ ...c, due: new Date(c.due), last_review: c.last_review ? new Date(c.last_review) : undefined });
+export const toCard = c => ({ ...c, due: new Date(c.due), last_review: c.last_review ? new Date(c.last_review) : undefined });
 const fromCard = c => ({
   due: +c.due, stability: c.stability, difficulty: c.difficulty, elapsed_days: c.elapsed_days,
   scheduled_days: c.scheduled_days, learning_steps: c.learning_steps ?? 0, reps: c.reps, lapses: c.lapses,
@@ -85,7 +85,10 @@ export function onLookup(key, ctx, now = new Date()) {
     const last = w.c?.last_review || 0;
     if (!w.c || now - last > 10 * 60e3) review(key, Rating.Again, now);
   }
-  if (w.lk >= state.settings.lookupThreshold && !w.prio && w.s === "learn") w.prio = +now;
+  if (w.lk >= state.settings.lookupThreshold && !w.prio && w.s === "learn") {
+    w.prio = +now;
+    if (state.settings.fcAuto !== false) dispatchEvent(new CustomEvent("vaibu:card", { detail: { key, sent: ctx || w.ctx || "" } })); // crée la flashcard (fc.js)
+  }
   touchWord(key);
   return w;
 }
