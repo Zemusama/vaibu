@@ -12,7 +12,7 @@ import { readAnkiPackage, cleanField, applyImported, ankiConnectDecks, ankiConne
 import { analyze, paginate } from "./nlp.js";
 import { getSample } from "./gen.js";
 import { vocabBonus } from "./vocab.js";
-import { adaptedArticles, bestVersion, adaptLabel, adaptDone, corpusState, THEMES, WIKI_CATS, wikiCatLabel, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
+import { isHidden, adaptedArticles, bestVersion, adaptLabel, adaptDone, corpusState, THEMES, WIKI_CATS, wikiCatLabel, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
 
 const ent = key => lookup(key, key, "")[0];
 const gloss1 = e => e?.s?.[0]?.[1] || "";
@@ -57,7 +57,7 @@ export async function viewLire(view) {
     seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
   } }, `${n} p.`)));
   const src = h("select", { "aria-label": "Source des textes", onchange: e => { state.settings.source = e.target.value; touchCore(); } },
-    [["wikif", "Wikipédia, choisi selon tes mots"], ["mix", "Tous les textes, au plus près de ton niveau"], ["real", "Textes réels uniquement"], ["ai", "Textes écrits par Claude"]].map(([v, l]) => h("option", { value: v, selected: state.settings.source === v }, l)));
+    [["wikif", "Wikipédia, choisi selon tes mots"], ["mix", "Tous les textes, au plus près de ton niveau"], ["real", "Textes réels uniquement"]].map(([v, l]) => h("option", { value: v, selected: state.settings.source === v }, l)));
   const rec = h("div", { class: "grid", style: "gap:10px" }, h("p", { class: "mute small", text: "Calcul de la difficulté de chaque texte pour toi…" }));
 
   const drawRec = async () => {
@@ -144,7 +144,7 @@ function inProgress() {
   const items = [
     ...Object.entries(state.workProgress || {}).map(([wid, p]) => ({ seg: findSegOfWork(wid, p.next), ts: p.ts })),
     ...Object.entries(state.readTexts).filter(([, r]) => !r.done && r.page > 0).map(([id, r]) => ({ seg: findSeg(id), ts: r.ts }))
-  ].filter(x => x.seg).sort((a, b) => b.ts - a.ts);
+  ].filter(x => x.seg && !isHidden(work(x.seg).src)).sort((a, b) => b.ts - a.ts);
   for (const { seg } of items) {
     const wid = work(seg).id;
     if (seen.has(wid) || state.readTexts[seg.id]?.done) continue;
@@ -686,11 +686,11 @@ export async function viewBibliotheque(view) {
 
   view.replaceChildren(
     h("h1", { style: "font-size:38px", text: "Bibliothèque" }),
-    h("p", { class: "mute", style: "max-width:70ch", text: "Des textes courts écrits pour l'appli, des livres entiers du domaine public et des articles libres, tous classés selon leur difficulté pour toi. Tu peux aussi importer tes propres textes (copier-coller, .txt, .epub ou un article Wikipédia) : Vaibū mesure leur difficulté et liste les mots à préparer." }),
+    h("p", { class: "mute", style: "max-width:70ch", text: "Des articles de Wikipédia réécrits à ton niveau, et d'autres textes libres, tous classés selon leur difficulté pour toi. Tu peux aussi importer tes propres textes (copier-coller, .txt, .epub ou un article Wikipédia) : Vaibū mesure leur difficulté et liste les mots à préparer." }),
     adaptedSection(view),
-    realAvailable() ? realSection(view, "wiki") : realSection(view, "ia"),
+    realAvailable() ? realSection(view, "wiki") : h("section", { class: "card sect" }, h("h2", { text: "Catalogue de textes" }), corpusNotice()),
     booksSection(view),
-    realAvailable() ? realSection(view, "ia") : "",
+    realAvailable() && !isHidden("ia") ? realSection(view, "ia") : "",
     realSection(view),
     h("section", { class: "card sect" }, h("h2", { text: "Importer un texte" }),
       h("div", { class: "grid", style: "gap:10px" }, title, ta, h("div", { class: "row" }, file, addBtn), status,
@@ -876,9 +876,9 @@ function realSection(view, mode = "real") {
     return sec;
   }
   const sec = h("section", { class: "sect" }, h("h2", { text: "Autres textes réels" }),
-    h("p", { class: "small mute", text: `${fmtInt(cnt("aozora"))} œuvres d'Aozora Bunko (domaine public), ${fmtInt(cnt("wikinews"))} dépêches Wikinews, ${fmtInt(cnt("globalvoices"))} articles Global Voices, ${fmtInt(cnt("osaka"))} pages en やさしい日本語 de la ville d'Osaka, ${fmtInt(cnt("wikivoyage") + cnt("wikibooks") + cnt("wikiversity"))} pages Wikivoyage, Wikibooks et Wikiversity, tous sous licence libre.${ri ? ` Corpus construit le ${new Date(ri.built).toLocaleDateString("fr-FR")}.` : ""}` }),
+    h("p", { class: "small mute", text: `${isHidden("aozora") ? "" : `${fmtInt(cnt("aozora"))} œuvres d'Aozora Bunko (domaine public), `}${fmtInt(cnt("wikinews"))} dépêches Wikinews, ${fmtInt(cnt("globalvoices"))} articles Global Voices, ${fmtInt(cnt("osaka"))} pages en やさしい日本語 de la ville d'Osaka, ${fmtInt(cnt("wikivoyage") + cnt("wikibooks") + cnt("wikiversity"))} pages Wikivoyage, Wikibooks et Wikiversity, tous sous licence libre.${ri ? ` Corpus construit le ${new Date(ri.built).toLocaleDateString("fr-FR")}.` : ""}` }),
     h("div", { class: "row", style: "margin-bottom:10px" },
-      sel("Source", [["all", "Toutes les sources"], ["aozora", "Aozora Bunko"], ["wikinews", "Wikinews"], ["globalvoices", "Global Voices (actualité)"], ["osaka", "やさしい日本語 (ville d'Osaka)"], ["wikivoyage", "Wikivoyage (voyage)"], ["wikibooks", "Wikibooks (manuels)"], ["wikiversity", "Wikiversity (cours)"], ...genres.map(g => [g, "Aozora · " + g])], v => { src = v; }),
+      sel("Source", [["all", "Toutes les sources"], ["wikinews", "Wikinews"], ["globalvoices", "Global Voices (actualité)"], ["osaka", "やさしい日本語 (ville d'Osaka)"], ["wikivoyage", "Wikivoyage (voyage)"], ["wikibooks", "Wikibooks (manuels)"], ["wikiversity", "Wikiversity (cours)"], ...genres.map(g => [g, "Aozora · " + g])], v => { src = v; }),
       topic, order, search), nRes,
     box, more);
   draw();
@@ -988,7 +988,7 @@ export function viewReglages(view) {
         chk("sVert", "vertical", "Texte vertical (tategaki)"),
         chk("sResume", "autoResume", "Chaque session reprend d'abord le livre ou l'article en cours"),
         h("fieldset", { style: "border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0" }, h("legend", { class: "small", text: "Sources proposées dans les sessions" }),
-          [["aozora", "Littérature du domaine public (Aozora Bunko)"], ["wikipedia", "Articles Wikipédia"], ["wikinews", "Dépêches Wikinews"], ["globalvoices", "Actualité internationale (Global Voices)"], ["osaka", "Informations pratiques en やさしい日本語 (ville d'Osaka)"], ["wikif", "Articles Wikipédia adaptés à ton niveau"], ["ia", "Histoires et textes originaux écrits par Claude"], ["wikivoyage", "Guides de voyage (Wikivoyage)"], ["wikibooks", "Manuels scolaires et pratiques (Wikibooks)"], ["wikiversity", "Cours (Wikiversity)"], ["demo", "Textes de démo"]].map(([k, l]) =>
+          [["aozora", "Littérature du domaine public (Aozora Bunko)"], ["wikipedia", "Articles Wikipédia"], ["wikinews", "Dépêches Wikinews"], ["globalvoices", "Actualité internationale (Global Voices)"], ["osaka", "Informations pratiques en やさしい日本語 (ville d'Osaka)"], ["wikif", "Articles Wikipédia adaptés à ton niveau"], ["ia", "Histoires et textes originaux écrits par Claude"], ["wikivoyage", "Guides de voyage (Wikivoyage)"], ["wikibooks", "Manuels scolaires et pratiques (Wikibooks)"], ["wikiversity", "Cours (Wikiversity)"], ["demo", "Textes de démo"]].filter(([k]) => !isHidden(k)).map(([k, l]) =>
             h("label", { style: "display:grid;grid-template-columns:22px 1fr;gap:8px;padding:3px 0;font-size:14px" },
               h("input", { type: "checkbox", checked: S.sources?.[k] !== false, style: "width:18px;height:18px", onchange: e => { S.sources = { ...S.sources, [k]: e.target.checked }; touchCore(); } }), h("span", { text: l }))))),
       h("section", { class: "card grid", style: "gap:14px" }, h("h2", { text: "Répétition espacée" }),

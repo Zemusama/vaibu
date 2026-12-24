@@ -60,7 +60,9 @@ async function boot() {
     if (target && target === (location.hash || "#lire")) { e.preventDefault(); route(); scrollTo({ top: 0 }); }
   });
   // Wikipédia adapté devient la source par défaut ; l'ancien défaut (« mix ») est remplacé une seule fois, le choix reste modifiable
-  const wikiDefault = () => { const S = state.settings; if (!S.wikiFirst) { S.wikiFirst = true; if (S.source === "mix") S.source = "wikif"; } };
+  const wikiDefault = () => { const S = state.settings; if (!S.wikiFirst) { S.wikiFirst = true; if (S.source === "mix") S.source = "wikif"; }
+    if (S.source === "ai") S.source = "wikif"; // banque de textes masquée pour l'instant
+  };
   wikiDefault();
   route();
   // corpus réel puis phrases Tatoeba en arrière-plan : l'app est utilisable tout de suite

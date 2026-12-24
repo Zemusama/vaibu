@@ -10,7 +10,7 @@ import { generatePage, getSample } from "./gen.js";
 import { bunproLink } from "./grammar.js";
 import { textVocab, vocabBonus, isUseful } from "./vocab.js";
 import { parseRuby, stripRuby } from "./ruby.js";
-import { adaptVersions, bestVersion, adaptLabel, segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
+import { isHidden, adaptVersions, bestVersion, adaptLabel, segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
 
 export let corpus = [];
 export const setCorpus = c => { corpus = c; };
@@ -89,11 +89,12 @@ const startPage = id => (state.readTexts[id] && !state.readTexts[id].done ? stat
 // Où reprendre : le texte entamé le plus récemment (page non terminée, ou extrait suivant d'une œuvre).
 export async function resumePoint() {
   let best = null;
+  const shown = id => { const g = findSeg(id); return !g || !isHidden(work(g).src); };
   for (const [id, r] of Object.entries(state.readTexts)) {
-    if (!r.done && r.page > 0 && (!best || r.ts > best.ts)) best = { id, from: r.page, ts: r.ts };
+    if (!r.done && r.page > 0 && shown(id) && (!best || r.ts > best.ts)) best = { id, from: r.page, ts: r.ts };
   }
   for (const [wid, p] of Object.entries(state.workProgress || {})) {
-    if (best && p.ts <= best.ts) continue;
+    if (best && p.ts <= best.ts || !shown(wid)) continue;
     const seg = findSeg(wid) ? findSeg(wid) : null;
     const next = seg ? (seg.lite ? liteSeg(seg, p.next) : findSegOfWork(wid, p.next)) : findSegOfWork(wid, p.next);
     if (next && !state.readTexts[next.id]?.done) best = { id: next.id, from: startPage(next.id), ts: p.ts };

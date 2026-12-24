@@ -12,7 +12,7 @@ const shards = new Map();
 // Les fichiers du corpus sont stockés compressés (gzip + base64, « .gz.txt ») pour tenir dans
 // la limite d'hébergement ; repli sur le .json brut en local.
 // Version des données : change à chaque déploiement (deploy.sh), pour ne jamais mélanger un vieux catalogue en cache et des textes récents.
-export const DATA_V = "202612241549";
+export const DATA_V = "202612241556";
 async function gunzipJson(u) {
   if (typeof DecompressionStream !== "undefined") {
     try { return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); } catch {}
@@ -63,6 +63,10 @@ const THEME_LABEL = Object.fromEntries(THEMES);
 export const themeLabel = t => THEME_LABEL[t] || "";
 export const segTheme = seg => work(seg).theme || "a";
 const LITE_AUTHOR = { wikipedia: "Wikipédia (contributeurs)", wikif: "Wikipédia (contributeurs), adapté par Claude", wikinews: "Wikinews (contributeurs)", wikibooks: "Wikibooks (contributeurs)", wikivoyage: "Wikivoyage (contributeurs)", wikiversity: "Wikiversity (contributeurs)", globalvoices: "Global Voices (auteurs et traducteurs bénévoles)", osaka: "Ville d'Osaka (大阪市)", ia: "Claude (Anthropic), pour Vaibū" };
+// Sources masquées pour l'instant (priorité à Wikipédia) : ni bibliothèque, ni sélection, ni reprise. Rien n'est supprimé :
+// vider cette liste les fait réapparaître partout, avec la progression.
+const HIDDEN = new Set(["ia", "aozora"]);
+export const isHidden = src => HIDDEN.has(src);
 let liteById = new Map();
 export const liteLicense = src => LITE_LICENSE[src];
 
@@ -116,12 +120,13 @@ export async function loadLite(b) {
     const j = await getJson(b + "data/real/lite.json");
     liteGrid = j.grid.map(Math.log);
     WIKI_CATS = j.wcats || []; wikiLabel = Object.fromEntries(WIKI_CATS.map(([c, , l]) => [c, l]));
-    lite = j.items.map(([id, src, title, main, file, chars, links, need, cov, nps, gram, sent, parts, url, date, author, dfile], k) => ({
+    const all = j.items.map(([id, src, title, main, file, chars, links, need, cov, nps, gram, sent, parts, url, date, author, dfile], k) => ({
       id, lite: true, i: 0, n: parts || 1, file, chars, need, cov, nps, gram, sent: sent || Math.max(1, chars / 45), rare: [0, 0], links, date: date || null, dfile: dfile || null,
       wk: { id, src, title, theme: j.themes?.[k] || "a", wcat: j.wcat?.[k] || " ", author: author || LITE_AUTHOR[src] || srcLabel(src), genre: main,
         url: url || (LITE_HOST[src] ? `https://${LITE_HOST[src]}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}` : ""), license: LITE_LICENSE[src] || "" }
     }));
-    liteById = new Map(lite.map(s => [s.id, s]));
+    lite = all.filter(s => !HIDDEN.has(s.wk.src));
+    liteById = new Map(all.map(s => [s.id, s]));
     adapted = new Map();
     for (const s of lite) if (s.wk.src === "wikif") { const g = adaptKey(s.id); s.wk.fr = j.frs?.[g] || ""; (adapted.get(g) || adapted.set(g, []).get(g)).push(s); }
     for (const v of adapted.values()) v.sort((a, b) => adaptLevel(b.id) - adaptLevel(a.id));
