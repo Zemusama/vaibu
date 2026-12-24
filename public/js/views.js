@@ -56,7 +56,9 @@ export async function viewLire(view) {
     pages = n; state.settings.pagesPerSession = n; touchCore();
     seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
   } }, `${n} p.`)));
-  const src = h("select", { "aria-label": "Source des textes", onchange: e => { state.settings.source = e.target.value; touchCore(); } },
+  // les articles Wikipédia se lisent en entier : le nombre de pages ne sert que pour les autres sources
+  const segRow = h("div", { class: "row", style: "margin:16px 0", hidden: state.settings.source === "wikif" }, seg);
+  const src = h("select", { "aria-label": "Source des textes", onchange: e => { state.settings.source = e.target.value; touchCore(); segRow.hidden = e.target.value === "wikif"; } },
     [["wikif", "Wikipédia, choisi selon tes mots"], ["mix", "Tous les textes, au plus près de ton niveau"], ["real", "Textes réels uniquement"]].map(([v, l]) => h("option", { value: v, selected: state.settings.source === v }, l)));
   const rec = h("div", { class: "grid", style: "gap:10px" }, h("p", { class: "mute small", text: "Calcul de la difficulté de chaque texte pour toi…" }));
 
@@ -107,7 +109,7 @@ export async function viewLire(view) {
           h("i", { style: `display:block;height:100%;border-radius:9px;background:#fff;width:${Math.min(100, d.ms / 600 / state.settings.dailyGoal)}%` })),
         h("h1", { text: "Ta lecture du jour" }),
         h("p", { style: "opacity:.9;max-width:44ch" }, `Des textes choisis pour viser ≈ ${pct(targetCoverage())} de mots connus : une nouveauté par phrase, pas plus.`, due ? ` ${due} mot(s) à revoir : les textes qui les contiennent passent devant.` : ""),
-        h("div", { class: "row", style: "margin:16px 0" }, seg),
+        segRow,
         h("div", { class: "row", style: "margin-bottom:18px" }, src, null),
         h("div", { class: "row" }, h("button", { class: "btn shu", style: "font-size:18px;padding:12px 26px", onclick: () => startSession(view, { n: pages }) }, "Commencer la session"),
           sentencesReady() ? h("button", { class: "btn", style: "background:rgba(255,255,255,.14);color:#fff", onclick: () => startSession(view, { n: pages, mode: "sentences" }) }, "Phrases i+1 (Tatoeba)") : null),

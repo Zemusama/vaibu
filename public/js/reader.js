@@ -9,6 +9,7 @@ import { kanjiInfo, entryKey, POS_FR } from "./dict.js";
 import { generatePage, getSample } from "./gen.js";
 import { bunproLink } from "./grammar.js";
 import { matchPosition } from "./align.js";
+import { trackReading, savedLine } from "./scrollread.js";
 import { parseMarkup, imgUrl, imgPage, loadCredits } from "./markup.js";
 import { textVocab, vocabBonus, isUseful } from "./vocab.js";
 import { parseRuby, stripRuby } from "./ruby.js";
@@ -75,6 +76,10 @@ async function textById(id) {
 async function pushFrom(pages, n, t, from = 0) {
   const pc = state.settings.pageChars;
   while (t && pages.length < n) {
+    if (t.source === "wikif") { // article Wikipédia : d'un seul tenant, lu en continu
+      pages.push({ full: true, text: t.text, title: t.title, genre: t.genre, source: t.source, textId: t.id, pageIdx: 0, pageCount: 1, startLine: savedLine(t), url: t.url, license: t.license, fr: t.fr });
+      break;
+    }
     const ps = paginate(t.text, pc);
     for (let i = from; i < ps.length && pages.length < n; i++) pages.push({
       text: ps[i], title: t.title, genre: t.genre, source: t.source || "corpus", textId: t.id, pageIdx: i, pageCount: ps.length,
@@ -114,9 +119,11 @@ async function buildSession({ n, source, textId, cont }) {
   if (textId && pages.length < n) { const t = await textById(textId); if (t) await pushFrom(pages, n, t, startPage(textId)); }
   // reprise automatique du livre / de l'article en cours
   if (!textId && !cont && state.settings.autoResume !== false) { const rp = await resumePoint(); if (rp) await pushFrom(pages, n, rp.t, rp.from); }
+  if (pages[0]?.full) return pages.slice(0, 1); // un article à la fois : le suivant est choisi à la fin, selon ce qui vient d'être lu
   if (source === "wikif") for (const r of await rankedPool({ only: "wikif" })) {
     if (pages.length >= n) break;
     if (!pages.some(p => p.textId === r.seg.id)) await pushFrom(pages, n, await poolText(r), startPage(r.seg.id));
+    if (pages[0]?.full) return pages.slice(0, 1);
   }
   if (source !== "ai") {
     const pool = await rankedPool();
@@ -156,6 +163,7 @@ async function buildSession({ n, source, textId, cont }) {
 // La suite immédiate d'une page (page suivante du même texte, ou extrait suivant de l'œuvre).
 async function continuationOf(pg) {
   if (!pg?.textId || pg.ai) return null;
+  if (pg.full) { const t = state.readTexts[pg.textId]?.done || !pg.startLine ? null : await textById(pg.textId); return t ? { t, from: 0 } : null; }
   if (pg.pageIdx + 1 < pg.pageCount) { const t = await textById(pg.textId); return t ? { t, from: pg.pageIdx + 1 } : null; }
   const nx = pg.workId ? nextSegOf(findSeg(pg.textId)) : null;
   return nx ? { t: await segAsText(nx), from: 0 } : null;
@@ -341,39 +349,44 @@ async function renderPage(view, after = null) {
     toast(k === "easy" ? "Noté : les prochains textes seront un peu plus riches." : k === "hard" ? "Noté : les prochains textes seront plus accessibles." : "Noté, merci.");
   } }, l));
   const last = session.i >= session.goal - 1 && session.i === session.pages.length - 1;
-  const next = h("button", { class: "btn shu", onclick: () => finishPage(view) }, last ? "Encore une page →" : "Page suivante →");
-  const stop = h("button", { class: "btn ghost", onclick: () => finishPage(view, true) }, last ? "Terminer la session" : "Terminer ici");
-  const furiSel = h("select", { "aria-label": "Furigana", onchange: e => { state.settings.furigana = e.target.value; touchCore(); renderText(an, box, spans, kinds); } },
+  const next = h("button", { class: "btn shu", onclick: () => finishPage(view) }, pg.full ? "J'ai fini l'article →" : last ? "Encore une page →" : "Page suivante →");
+  const stop = h("button", { class: "btn ghost", onclick: () => finishPage(view, true) }, pg.full ? "Quitter, je finirai plus tard" : last ? "Terminer la session" : "Terminer ici");
+  const furiSel = h("select", { "aria-label": "Furigana", onchange: e => { state.settings.furigana = e.target.value; touchCore(); redrawText(box); } },
     [["auto", "Furigana : auto"], ["always", "Furigana : toujours"], ["never", "Furigana : jamais"]].map(([v, l]) => h("option", { value: v, selected: state.settings.furigana === v }, l)));
 
   view.replaceChildren(h("div", { class: "reader" },
     h("div", { class: "rhead" },
       h("div", {},
-        h("div", { class: "small mute" }, `${pg.genre || ""} · ${pg.source === "wikif" && pg.genre === "Original" ? "Wikipédia" : pg.source === "ai" ? "généré par Claude" : pg.source === "import" ? "importé" : pg.source === "aozora" ? (pg.author ? pg.author + " · " : "") + srcLabel(pg.source) : ["wikipedia", "wikinews", "tatoeba", "wikibooks", "wikivoyage", "wikiversity", "globalvoices", "osaka", "ia", "wikif"].includes(pg.source) ? srcLabel(pg.source) : "texte de démo"} · page ${pg.pageIdx + 1}/${pg.pageCount}`),
+        h("div", { class: "small mute" }, `${pg.genre || ""} · ${pg.source === "wikif" && pg.genre === "Original" ? "Wikipédia" : pg.source === "ai" ? "généré par Claude" : pg.source === "import" ? "importé" : pg.source === "aozora" ? (pg.author ? pg.author + " · " : "") + srcLabel(pg.source) : ["wikipedia", "wikinews", "tatoeba", "wikibooks", "wikivoyage", "wikiversity", "globalvoices", "osaka", "ia", "wikif"].includes(pg.source) ? srcLabel(pg.source) : "texte de démo"}${pg.full ? ` · ${fmtInt(st.chars)} caractères` : ` · page ${pg.pageIdx + 1}/${pg.pageCount}`}`),
         h("h1", { lang: "ja", text: pg.title }), pg.fr ? h("div", { class: "mute", text: pg.fr }) : null),
-      h("div", { class: "row small" }, h("span", { class: "mute" }, "Temps : ", h("b", { id: "rTime", text: fmtDuration(session.ms) })), canSpeak() ? speakBtn(plain) : null, furiSel)),
-    prog,
+      h("div", { class: "row small" }, h("span", { class: "mute" }, "Temps : ", h("b", { id: "rTime", text: fmtDuration(session.ms) })), canSpeak() ? speakBtn(pg.full ? () => plain.split("\n").slice(pg.startLine || 0) : plain) : null, furiSel)),
+    pg.full ? null : prog,
     h("p", { class: "small mute", style: "margin:10px 0" }, covTxt, st.readability ? ` · lisibilité générale : ${st.readability.label}` : "",
       pg.targets?.length ? ` · mots en révision intégrés : ${pg.targets.length}` : ""),
-    versionPicker(pg, view),
+    pg.full ? tableOfContents(plain, kinds, box) : null,
+    pg.full ? h("div", { class: "vtop" }, versionPicker(pg, view), h("div", { class: "vprog" }, h("div", { class: "vline", "aria-hidden": "true" }, h("i")), h("div", { class: "row small mute" }, h("span", { class: "vtxt", role: "status" }), h("button", { class: "vquit", onclick: () => finishPage(view, true) }, "Quitter")))) : null,
     box,
     st.grammar.length ? h("div", { class: "gram" }, h("span", { class: "small mute" }, "Grammaire repérée :"),
       st.grammar.slice(0, 12).map(g => h("a", { class: "chip lvN" + g.lvl, href: bunproLink(g.name), target: "_blank", rel: "noopener", title: "Chercher sur Bunpro" }, h("b", { text: "N" + g.lvl }), g.name))) : null,
     h("div", { class: "rfoot" }, h("div", { class: "fb", role: "group", "aria-label": "Difficulté ressentie" }, fbBtns), h("div", { class: "row" }, stop, next)),
-    session.i + 1 >= session.goal ? h("p", { class: "small mute", style: "text-align:right", text: session.i + 1 === session.goal ? "Objectif de la session atteint : tu peux t'arrêter là ou continuer autant que tu veux." : `${session.i + 1 - session.goal} page(s) en plus de ton objectif.` }) : null,
+    !pg.full && session.i + 1 >= session.goal ? h("p", { class: "small mute", style: "text-align:right", text: session.i + 1 === session.goal ? "Objectif de la session atteint : tu peux t'arrêter là ou continuer autant que tu veux." : `${session.i + 1 - session.goal} page(s) en plus de ton objectif.` }) : null,
     comprBox(pg),
     pg.sentences ? h("details", { class: "card", style: "margin-top:12px" }, h("summary", { style: "cursor:pointer;font-weight:700" }, "Afficher les traductions"),
       h("ol", {}, pg.sentences.map(x => h("li", { style: "margin:6px 0" }, h("div", { lang: "ja", style: "font-family:var(--jp)", text: x.text }), h("div", { text: x.fr || x.en || "—" }),
         h("a", { class: "small", href: x.url, target: "_blank", rel: "noopener" }, `Tatoeba #${x.id}`))))) : null,
     pg.license ? h("p", { class: "small mute" }, attribution(pg)) : null,
-    h("p", { class: "small mute" }, state.settings.lookupMode === "hover" ? "Survole un mot pour le dictionnaire (ou touche-le sur mobile). " : "Clique sur un mot pour le dictionnaire. ", pg.text && pg.text.includes("《") ? "Les furigana en bleu sont ceux de l'auteur. " : "", "Les mots soulignés sont probablement nouveaux pour toi. Raccourcis : → page suivante, F furigana, L écouter, 1/2/3 difficulté.")
+    h("p", { class: "small mute" }, state.settings.lookupMode === "hover" ? "Survole un mot pour le dictionnaire (ou touche-le sur mobile). " : "Clique sur un mot pour le dictionnaire. ", pg.text && pg.text.includes("《") ? "Les furigana en bleu sont ceux de l'auteur. " : "", `Les mots soulignés sont probablement nouveaux pour toi. Raccourcis : → ${pg.full ? "écran suivant" : "page suivante"}, F furigana, L écouter, 1/2/3 difficulté.`)
   ));
   bindPopup(box, an);
-  bindKeys(view, box, an, fbBtns, next);
+  bindKeys(view, box, an, fbBtns, pg.full ? { click: () => scrollBy({ top: innerHeight * 0.8, behavior: "smooth" }) } : next);
   const bar = view.querySelector(".vbar"), on = bar?.querySelector("[aria-pressed=true]");
   if (bar) document.documentElement.style.setProperty("--hh", (document.querySelector("header.top")?.offsetHeight || 0) + "px"); // sous l'en-tête fixe, sur ordinateur
   if (on) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - 60;
-  if (after) after(box); else scrollTo({ top: 0 });
+  if (after) after(box);
+  else if (pg.full && pg.startLine > 0 && box.children[pg.startLine]) { // reprise au paragraphe quitté
+    scrollBy({ top: box.children[pg.startLine].getBoundingClientRect().top - barBottom(view) - 20, behavior: "instant" });
+  } else scrollTo({ top: 0 });
+  if (pg.full) pageState.track = trackReading({ view, box, an, pg, idle: () => Date.now() - lastAct > 45000, onRead: c => creditTokens(c.tokens, c.chars, c.words), before: c => collectNew(pg, { tokens: c.tokens, sentences: an.sentences }, pageState.looked) });
 }
 
 // ---------------- Lecture à voix haute (synthèse vocale du navigateur) ----------------
@@ -386,9 +399,9 @@ function voice() {
   jaVoice = vs.find(v => /^ja/i.test(v.lang)) || null;
   return jaVoice;
 }
-export function speak(text, rate = 0.9) {
+export function speak(text, rate = 0.9, queue = false) {
   if (!canSpeak()) return;
-  speechSynthesis.cancel();
+  if (!queue) speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "ja-JP"; u.rate = rate;
   const v = voice(); if (v) u.voice = v;
@@ -396,9 +409,10 @@ export function speak(text, rate = 0.9) {
   return u;
 }
 function speakBtn(text) {
-  const b = h("button", { class: "chip", title: "Lecture à voix haute (voix japonaise du navigateur)", onclick: () => {
+  const b = h("button", { class: "chip speak", title: "Lecture à voix haute (voix japonaise du navigateur)", onclick: () => {
     if (speechSynthesis.speaking) { speechSynthesis.cancel(); b.textContent = "Écouter"; return; }
-    const u = speak(text.replace(/\n/g, "。"), 0.85);
+    const parts = typeof text === "function" ? text() : [text.replace(/\n/g, "。")]; // article : à partir du paragraphe en cours
+    let u = null; parts.forEach((x, k) => { u = speak(x, 0.85, k > 0); });
     b.textContent = "Arrêter";
     if (u) u.onend = u.onerror = () => { b.textContent = "Écouter"; };
   } }, "Écouter");
@@ -417,10 +431,10 @@ function bindKeys(view, box, an, fbBtns, next) {
     else if (e.key === "f") {
       const order = ["auto", "always", "never"];
       state.settings.furigana = order[(order.indexOf(state.settings.furigana) + 1) % 3]; touchCore();
-      renderText(an, box, pageState?.spans || [], pageState?.kinds || []);
+      redrawText(box);
       const sel = document.querySelector('.reader select[aria-label="Furigana"]'); if (sel) sel.value = state.settings.furigana;
       toast("Furigana : " + { auto: "auto", always: "toujours", never: "jamais" }[state.settings.furigana]);
-    } else if (e.key === "l" && canSpeak()) speak(an.tokens.map(t => t.s).join(""), 0.85);
+    } else if (e.key === "l" && canSpeak()) view.querySelector(".speak")?.click();
   };
   addEventListener("keydown", keyHandler);
 }
@@ -464,6 +478,27 @@ function versionPicker(pg, view) {
     vs.map(s => h("button", { class: "chip pick", "aria-pressed": String(s.id === cur), onclick: () => { if (s.id !== cur) switchVersion(view, s); } }, `${adaptLabel(s.id)}${s === best ? " (conseillé pour toi)" : ""}`)));
 }
 
+const barBottom = view => Math.max(view.querySelector(".vtop")?.getBoundingClientRect().bottom || 0, 0);
+
+// Sommaire de l'article, comme sur Wikipédia
+function tableOfContents(plain, kinds, box) {
+  const lines = plain.split("\n"), heads = kinds.map((k, i) => k?.h ? { i, h: k.h } : null).filter(Boolean);
+  if (heads.length < 3) return null;
+  const d = h("details", { class: "toc" }, h("summary", {}, "Sommaire"), h("ul", { lang: "ja" }, heads.map(x => h("li", { style: x.h > 2 ? "margin-left:1.2em" : "" },
+    h("button", { onclick: () => { d.open = false; box.children[x.i]?.scrollIntoView({ block: "start", behavior: "smooth" }); } }, lines[x.i])))));
+  return d;
+}
+
+// Réaffiche le texte (réglage des furigana) sans perdre la place ni recharger les images.
+function redrawText(box) {
+  const top = barBottom(document) + 16, rows = [...box.children], i = Math.max(0, rows.findIndex(e => e.getBoundingClientRect().bottom > top)), y = rows[i]?.getBoundingClientRect().top;
+  keepImages(box);
+  renderText(pageState.an, box, pageState.spans, pageState.kinds);
+  keptImgs.clear();
+  if (box.children[i] && y !== undefined && rows.length > 1) scrollBy({ top: box.children[i].getBoundingClientRect().top - y, behavior: "instant" });
+}
+const keepImages = box => box.querySelectorAll("figure img").forEach(i => { if (i.complete && i.naturalWidth) keptImgs.set(i.dataset.file, i); });
+
 // Change de niveau sur place : même passage, même endroit de l'écran, même session.
 let switching = false;
 async function switchVersion(view, seg) {
@@ -474,24 +509,27 @@ async function switchVersion(view, seg) {
     const [from, t] = await Promise.all([textById(pg.textId), segAsText(seg)]);
     // ligne en cours de lecture : la première encore visible sous la barre des niveaux
     const box = view.querySelector("article.page"), vert = state.settings.vertical;
-    const ref = Math.max(view.querySelector(".vbar").getBoundingClientRect().bottom, 0) + 16;
+    const ref = barBottom(view) + 16;
     const rows = [...box.children], line = vert ? 0 : Math.max(0, rows.findIndex(e => e.getBoundingClientRect().bottom > ref));
     const r = rows[line].getBoundingClientRect();
-    const to = matchPosition(paginate(from.text, chars), pg.pageIdx, line, paginate(t.text, chars));
+    const cut = x => (pg.full ? [x] : paginate(x, chars));
+    const to = matchPosition(cut(from.text), pg.pageIdx, line, cut(t.text));
     // pages de la session : la suite de l'article passe aussi dans la nouvelle version
     const rest = session.pages.slice(session.i + 1), same = rest.filter(p => p.textId === pg.textId).length, others = rest.slice(same);
     const pages = [];
     await pushFrom(pages, others.length ? 999 : same + 1, t, to.page);
+    if (pg.full) Object.assign(pages[0], { startLine: to.line, read: new Set(Array.from({ length: to.line }, (_, k) => k)) });
     session.pages.splice(session.i, 1 + same, ...pages);
     if (others.length) session.goal = Math.max(session.i + 1, session.goal + pages.length - 1 - same);
     // la reprise suit la version affichée
     const was = state.readTexts[pg.textId];
     if (was && !was.done) delete state.readTexts[pg.textId];
-    if (to.page > 0 && !state.readTexts[t.id]?.done) state.readTexts[t.id] = { ts: Date.now(), page: to.page, done: false, title: t.title };
+    if (pg.full) { if (to.line > 0 && !state.readTexts[t.id]?.done) state.readTexts[t.id] = { ts: Date.now(), page: 1, line: to.line, done: false, title: t.title }; }
+    else if (to.page > 0 && !state.readTexts[t.id]?.done) state.readTexts[t.id] = { ts: Date.now(), page: to.page, done: false, title: t.title };
     touchCore();
     hidePop(true);
     window.speechSynthesis?.cancel();
-    box.querySelectorAll("figure img").forEach(i => { if (i.complete && i.naturalWidth) keptImgs.set(i.dataset.file, i); });
+    keepImages(box);
     await renderPage(view, nbox => {
       for (const k of old.looked) pageState.looked.add(k); // mots déjà cherchés sur cette page
       const e = nbox.children[to.line];
@@ -522,7 +560,7 @@ function collectNew(pg, an, looked) {
 function showBilan(view, pg, end, proceed) {
   // d'abord ce que le lecteur a cherché, puis les mots utiles du plus fréquent au plus rare
   const all = [...session.fresh.entries()].map(([key, x]) => ({ key, ...x, useful: isUseful(x.t.rank ?? 40000) }));
-  const words = all.sort((a, b) => b.looked - a.looked || b.useful - a.useful || (a.t.rank ?? 4e4) - (b.t.rank ?? 4e4)).slice(0, pg.pageCount > 4 ? 8 : 5);
+  const words = all.sort((a, b) => b.looked - a.looked || b.useful - a.useful || (a.t.rank ?? 4e4) - (b.t.rank ?? 4e4)).slice(0, pg.full || pg.pageCount > 4 ? 8 : 5);
   const inRev = key => { const w = state.words[key]; return w?.s === "learn" && !!(w.manual || w.prio); };
   const add = x => {
     const w = word(x.key, true);
@@ -565,7 +603,7 @@ function showBilan(view, pg, end, proceed) {
     words.length ? h("section", { class: "card" }, h("h2", { text: words.length > 1 ? `${words.length} mots à retenir` : "Un mot à retenir" }), list, h("div", { class: "row", style: "margin-top:10px" }, addAll))
       : h("section", { class: "card" }, h("p", { style: "margin:0", text: "Aucun mot nouveau dans ces pages." })),
     reread,
-    h("div", { class: "row", style: "margin-top:20px" }, h("button", { class: "btn shu", onclick: e => { e.currentTarget.disabled = true; proceed(); } }, end ? "Terminer la session" : "Continuer →"))));
+    h("div", { class: "row", style: "margin-top:20px" }, h("button", { class: "btn shu", onclick: e => { e.currentTarget.disabled = true; proceed(); } }, end ? "Terminer la session" : pg.full ? "Article suivant →" : "Continuer →"))));
   scrollTo({ top: 0 });
 }
 
@@ -591,25 +629,16 @@ function attribution(pg) {
   return [pg.license, " ", link(pg.url, "source")];
 }
 
-async function finishPage(view, end = false) {
-  if (switching || !pageState || pageState.finished) return; // double clic, ou touche → pendant le bilan
-  pageState.finished = true;
-  hidePop(true);
-  const pg = session.pages[session.i];
-  session.read = (session.read || 0) + 1;
-  const { an, st, looked } = pageState;
-  collectNew(pg, an, looked); // avant de noter la page : l'état des mots va changer
+// Compte un passage lu : exposition aux mots, révisions implicites, estimation du niveau, statistiques du jour.
+function creditTokens(tokens, chars, words) {
+  const { looked } = pageState;
   const seen = new Set();
-  for (const t of an.tokens) {
-    if (!t.content || t.proper) continue;
-    seen.add(t.key);
-  }
-  // exposition : mots vus sans recherche
-  for (const key of seen) {
+  for (const t of tokens) if (t.content && !t.proper) seen.add(t.key);
+  for (const key of seen) { // mots vus sans recherche
     if (looked.has(key)) continue;
     let w = state.words[key];
     if (!w) {
-      const t = an.tokens.find(x => x.key === key);
+      const t = tokens.find(x => x.key === key);
       if (pPrior(t.rank ?? 40000) > 0.9) continue; // inutile de stocker les mots très probablement connus
       w = word(key, true);
     }
@@ -619,11 +648,29 @@ async function finishPage(view, end = false) {
   }
   let g = { graded: 0 };
   try { g = gradePage(seen, looked); } catch (e) { console.warn("notation", e); } // une carte abîmée ne doit pas bloquer la lecture
-  updateThetaFromPage(an.tokens, looked);
+  updateThetaFromPage(tokens, looked);
   const d = today();
-  d.chars += st.chars; d.words += st.contentCount; d.pages += 1;
+  d.chars += chars; d.words += words; d.pages += 1;
   touchDays();
-  session.chars += st.chars; session.words += st.contentCount; session.graded += g.graded;
+  session.read = (session.read || 0) + 1;
+  session.chars += chars; session.words += words; session.graded += g.graded;
+}
+async function finishPage(view, end = false) {
+  if (switching || !pageState || pageState.finished) return; // double clic, ou touche → pendant le bilan
+  pageState.finished = true;
+  hidePop(true);
+  const pg = session.pages[session.i];
+  const { an, st, looked } = pageState;
+  if (pg.full) {
+    pageState.track?.stop(!end); // passages déjà comptés pendant la lecture
+    if (end) return endSession(view); // article non terminé : la place est gardée
+    // bilan : tout ce qui a été lu, y compris lors de séances précédentes, plus les mots cherchés
+    let ln = 0;
+    collectNew(pg, { tokens: an.tokens.filter(t => { if (t.nl) { ln++; return false; } return pg.read?.has(ln) || looked.has(t.key); }), sentences: an.sentences }, looked);
+  } else {
+    collectNew(pg, an, looked); // avant de noter la page : l'état des mots va changer
+    creditTokens(an.tokens, st.chars, st.contentCount);
+  }
   if (pg.textId) {
     const done = pg.pageIdx + 1 >= pg.pageCount;
     state.readTexts[pg.textId] = { ts: Date.now(), page: pg.pageIdx + 1, done, title: pg.title };
@@ -656,7 +703,7 @@ function endSession(view) {
   const cpm = session.ms > 30000 ? session.chars / (session.ms / 60000) : null;
   const words = [...session.looked.entries()];
   const dTheta = state.profile.theta - session.theta0;
-  const lastPg = session.pages[Math.max(0, (session.read || 1) - 1)];
+  const lastPg = session.pages.some(p => p.full) ? session.pages[Math.min(session.i, session.pages.length - 1)] : session.pages[Math.max(0, (session.read || 1) - 1)];
   const contBtn = h("button", { class: "btn", hidden: true }, "Continuer cette lecture");
   continuationOf(lastPg).then(c => {
     if (!c) return;
@@ -666,7 +713,7 @@ function endSession(view) {
   });
   view.replaceChildren(h("div", { class: "reader" },
     h("h1", { style: "font-size:40px" }, "Session terminée"),
-    h("p", { class: "mute" }, `${session.read || 0} page(s) lue(s). Vocabulaire estimé : ${fmtInt(state.profile.theta)} mots (${dTheta >= 0 ? "+" : ""}${fmtInt(dTheta)}).`),
+    h("p", { class: "mute" }, `${lastPg.full ? "L'équivalent de " : ""}${session.read || 0} page(s) lue(s). Vocabulaire estimé : ${fmtInt(state.profile.theta)} mots (${dTheta >= 0 ? "+" : ""}${fmtInt(dTheta)}).`),
     h("div", { class: "grid g4", style: "margin:18px 0" },
       kpi(fmtDuration(session.ms), "temps de lecture effectif"),
       kpi(fmtInt(session.chars), `caractères lus (≈ ${(session.chars / 600).toFixed(1)} pages de roman)`),
