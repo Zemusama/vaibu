@@ -11,7 +11,7 @@ import { syncWaniKani, applyWaniKaniWords, WK_CONSOLE_SNIPPET } from "./wk.js";
 import { readAnkiPackage, cleanField, applyImported, ankiConnectDecks, ankiConnectRead, jpdbDecks, jpdbRead } from "./anki.js";
 import { analyze, paginate } from "./nlp.js";
 import { getSample } from "./gen.js";
-import { corpusState, THEMES, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
+import { corpusState, THEMES, WIKI_CATS, wikiCatLabel, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
 
 const ent = key => lookup(key, key, "")[0];
 const gloss1 = e => e?.s?.[0]?.[1] || "";
@@ -136,7 +136,7 @@ function textRow(r, view) {
   const id = real ? r.seg.id : r.t.id;
   const w = real ? work(r.seg) : null;
   const title = real ? (r.seg.n > 1 ? `${w.title}（${r.seg.i + 1}/${r.seg.n}）` : w.title) : r.t.title;
-  const meta = real ? (w.src !== "aozora" ? `${w.theme ? themeLabel(w.theme) + " · " : ""}${srcLabel(w.src)}` : `${w.author} · ${srcLabel(w.src)} · ${w.genre}`) : `${r.t.genre} · texte de démo`;
+  const meta = real ? (w.src !== "aozora" ? `${wikiCatLabel(w.wcat) || (w.theme ? themeLabel(w.theme) : "")} · ${srcLabel(w.src)}` : `${w.author} · ${srcLabel(w.src)} · ${w.genre}`) : `${r.t.genre} · texte de démo`;
   const nUnk = real ? r.st.unknownCount : r.st.unknownWords.length;
   const need = real ? segNeed(r.seg) : null;
   const lvl = need ? jlptLabel(jlptFromVocab(need)) + (need > 12000 ? "+" : "") : (r.t.level ? "N" + r.t.level : "");
@@ -663,6 +663,7 @@ export async function viewBibliotheque(view) {
     h("h1", { style: "font-size:38px", text: "Bibliothèque" }),
     h("p", { class: "mute", style: "max-width:70ch", text: "Des textes courts écrits pour l'appli, des livres entiers du domaine public et des articles libres, tous classés selon leur difficulté pour toi. Tu peux aussi importer tes propres textes (copier-coller, .txt, .epub ou un article Wikipédia) : Vaibū mesure leur difficulté et liste les mots à préparer." }),
     realSection(view, "ia"),
+    realAvailable() ? realSection(view, "wiki") : "",
     booksSection(view),
     realSection(view),
     h("section", { class: "card sect" }, h("h2", { text: "Importer un texte" }),
@@ -760,20 +761,21 @@ function corpusNotice() {
     h("button", { class: "btn", onclick: () => dispatchEvent(new Event("vaibu:retry")) }, "Réessayer"));
 }
 
-// mode "ia" : textes écrits pour Vaibū ; mode "real" : tout le reste
+// mode "ia" : textes écrits pour Vaibū ; "wiki" : articles Wikipédia, par rubrique ; "real" : tout le reste
 function realSection(view, mode = "real") {
-  const ia = mode === "ia";
+  const ia = mode === "ia", wiki = mode === "wiki";
+  const mine = w => (w.src === "ia" ? "ia" : w.src === "wikipedia" ? "wiki" : "real") === mode;
   if (!realAvailable()) return ia ? h("section", { class: "card sect" }, h("h2", { text: "Catalogue de textes" }), corpusNotice()) : "";
   const ri = realIndex();
-  const segs = allSegs().filter(s => (work(s).src === "ia") === ia), works = allWorks().filter(w => (w.src === "ia") === ia);
-  const STEP = ia ? 12 : 40;
+  const segs = allSegs().filter(s => mine(work(s))), works = allWorks().filter(mine);
+  const STEP = ia || wiki ? 12 : 40;
   const box = h("div", { class: "grid g2", style: "gap:10px" });
   const nRes = h("p", { class: "small mute", role: "status", style: "margin:0 0 10px" });
-  let src = "all", q = "", band = "fit", shown = STEP, theme = "all";
+  let src = "all", q = "", band = "fit", shown = STEP, theme = "all", cat = "all";
   const more = h("button", { class: "btn ghost", style: "margin-top:10px", onclick: () => { shown += STEP; draw(); } }, "Afficher plus");
   const draw = () => {
     let rows = segs.filter(s => s.i === 0 || (state.workProgress?.[work(s).id]?.next === s.i));
-    rows = rows.filter(s => { const w = work(s); return (src === "all" || w.src === src || w.genre === src) && (theme === "all" || segTheme(s) === theme) && (!q || w.title.includes(q) || w.author.includes(q) || (w.genre || "").includes(q)); })
+    rows = rows.filter(s => { const w = work(s); return (src === "all" || w.src === src || w.genre === src) && (theme === "all" || segTheme(s) === theme) && (cat === "all" || w.wcat === cat || "*" + w.theme === cat) && (!q || w.title.includes(q) || w.author.includes(q) || (w.genre || "").includes(q)); })
       .map(seg => ({ kind: "real", seg, st: segStats(seg) }));
     const target = targetCoverage();
     if (band === "fit") rows.sort((a, b) => Math.abs(a.st.coverage - target) - Math.abs(b.st.coverage - target));
@@ -799,10 +801,23 @@ function realSection(view, mode = "real") {
     draw();
     return sec;
   }
-  const sec = h("section", { class: "sect" }, h("h2", { text: "Textes réels" }),
-    h("p", { class: "small mute", text: `${fmtInt(cnt("aozora"))} œuvres d'Aozora Bunko (domaine public), ${fmtInt(cnt("wikipedia"))} articles de Wikipédia, ${fmtInt(cnt("wikinews"))} dépêches Wikinews, ${fmtInt(cnt("globalvoices"))} articles Global Voices, ${fmtInt(cnt("osaka"))} pages en やさしい日本語 de la ville d'Osaka, ${fmtInt(cnt("wikivoyage") + cnt("wikibooks") + cnt("wikiversity"))} pages Wikivoyage, Wikibooks et Wikiversity, tous sous licence libre.${ri ? ` Corpus construit le ${new Date(ri.built).toLocaleDateString("fr-FR")}.` : ""}` }),
+  if (wiki) {
+    const n = {}; for (const w of works) { n[w.wcat] = (n[w.wcat] || 0) + 1; n["*" + w.theme] = (n["*" + w.theme] || 0) + 1; }
+    const opt = (v, l) => h("option", { value: v, text: `${l} (${fmtInt(n[v] || 0)})` });
+    const cats = h("select", { "aria-label": "Catégorie", onchange: e => { cat = e.target.value; shown = STEP; draw(); } }, h("option", { value: "all", text: "Toutes les catégories" }),
+      THEMES.filter(([k]) => n["*" + k]).map(([k, l]) => { const sub = WIKI_CATS.filter(c => c[1] === k && n[c[0]]);
+        return h("optgroup", { label: l }, sub.length > 1 ? opt("*" + k, `${l} : tout`) : null, sub.map(c => opt(c[0], c[2]))); }));
+    search.placeholder = "Titre ou catégorie (ex. 猫, 映画)"; search.setAttribute("aria-label", "Chercher un article Wikipédia");
+    const sec = h("section", { class: "sect", id: "articles-wikipedia" }, h("h2", { text: `Articles Wikipédia (${fmtInt(works.length)})` }),
+      h("p", { class: "small mute", text: "De vrais articles du Wikipédia japonais, rangés par catégorie. Difficiles : N1 pour la plupart, quelques-uns N2. Trie par « Les plus faciles » pour commencer." }),
+      h("div", { class: "row", style: "margin-bottom:10px" }, cats, order, search), nRes, box, more);
+    draw();
+    return sec;
+  }
+  const sec = h("section", { class: "sect" }, h("h2", { text: "Autres textes réels" }),
+    h("p", { class: "small mute", text: `${fmtInt(cnt("aozora"))} œuvres d'Aozora Bunko (domaine public), ${fmtInt(cnt("wikinews"))} dépêches Wikinews, ${fmtInt(cnt("globalvoices"))} articles Global Voices, ${fmtInt(cnt("osaka"))} pages en やさしい日本語 de la ville d'Osaka, ${fmtInt(cnt("wikivoyage") + cnt("wikibooks") + cnt("wikiversity"))} pages Wikivoyage, Wikibooks et Wikiversity, tous sous licence libre.${ri ? ` Corpus construit le ${new Date(ri.built).toLocaleDateString("fr-FR")}.` : ""}` }),
     h("div", { class: "row", style: "margin-bottom:10px" },
-      sel("Source", [["all", "Toutes les sources"], ["aozora", "Aozora Bunko"], ["wikipedia", "Wikipédia"], ["wikinews", "Wikinews"], ["globalvoices", "Global Voices (actualité)"], ["osaka", "やさしい日本語 (ville d'Osaka)"], ["wikivoyage", "Wikivoyage (voyage)"], ["wikibooks", "Wikibooks (manuels)"], ["wikiversity", "Wikiversity (cours)"], ...genres.map(g => [g, "Aozora · " + g])], v => { src = v; }),
+      sel("Source", [["all", "Toutes les sources"], ["aozora", "Aozora Bunko"], ["wikinews", "Wikinews"], ["globalvoices", "Global Voices (actualité)"], ["osaka", "やさしい日本語 (ville d'Osaka)"], ["wikivoyage", "Wikivoyage (voyage)"], ["wikibooks", "Wikibooks (manuels)"], ["wikiversity", "Wikiversity (cours)"], ...genres.map(g => [g, "Aozora · " + g])], v => { src = v; }),
       topic, order, search), nRes,
     box, more);
   draw();

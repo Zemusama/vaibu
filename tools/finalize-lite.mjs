@@ -42,7 +42,10 @@ const EXCL = new Set(fs.existsSync(path.join(HERE, "exclude_titles.json")) ? JSO
 const TH = fs.existsSync(path.join(LITE, "themes.json")) ? JSON.parse(fs.readFileSync(path.join(LITE, "themes.json"), "utf8")) : {};
 const IA_TH = { 物語: "a", 会話: "a", ミステリー: "b", SF: "b", エッセイ: "c", 文化: "m", 歴史: "g", 科学: "h", 自然: "i", 動物: "i", 食べ物: "k", 旅行: "j", 暮らし: "m", 仕事: "l", 社会: "l", 技術: "h", スポーツ: "f", 言葉: "m", 芸術: "e", 健康: "n" };
 const ADULT = /アダルト|ポルノ|AV女優|官能|性風俗|体位/;
-let themes = "";
+// rubriques fines des articles Wikipédia (build-wikicats.py) : un caractère par extrait, espace pour les autres sources
+const WC = fs.existsSync(path.join(HERE, "wikicats.json")) ? JSON.parse(fs.readFileSync(path.join(HERE, "wikicats.json"), "utf8")) : { defs: [], items: {}, adult: [] };
+const WGROUP = Object.fromEntries(WC.defs.map(([c, g]) => [c, g])), WADULT = new Set(WC.adult);
+let themes = "", wcat = "";
 let dropped = 0;
 const files = fs.readdirSync(LITE).filter(f => /^profiles-\d+\.jsonl$/.test(f)).sort();
 for (const f of files) {
@@ -50,7 +53,7 @@ for (const f of files) {
     if (!line) continue;
     const p = JSON.parse(line);
     if (p.src === "wikipedia" && EXCL.has(p.title)) { dropped++; continue; }
-    if (p.src === "wikipedia" && ADULT.test(p.main + p.title)) { dropped++; continue; } // contenu pour adultes
+    if (p.src === "wikipedia" && (ADULT.test(p.main + p.title) || WADULT.has(p.title))) { dropped++; continue; } // contenu pour adultes
     // Global Voices : pages dont le contenu est surtout une vidéo, un podcast ou des images (texte trop court)
     if (p.src === "globalvoices" && (p.chars < 500 || /Global Voices Show/i.test(p.title))) { dropped++; continue; }
     const pairs = p.lem.map(([key, c]) => [rk(key), c]);
@@ -67,9 +70,11 @@ for (const f of files) {
     const it = [p.id, p.src, p.title, p.main, p.file, p.chars, p.links, needFor(pairs, p.tok), cov, nps, p.gram, p.sent, p.parts || 1, derivable ? 0 : p.url, p.date || 0];
     if (p.src === "aozora") it.push(p.author || "", p.dfile || 0); // livres entiers : auteur, fichier de détail par partie
     items.push(it);
-    themes += p.src === "ia" ? IA_TH[p.main] || "a" : TH[p.id] || "l";
+    const wc = (p.src === "wikipedia" && WC.items[p.title]) || " ";
+    wcat += wc;
+    themes += WGROUP[wc] ? WGROUP[wc] : p.src === "ia" ? IA_TH[p.main] || "a" : TH[p.id] || "l";
   }
 }
-const out = { v: 1, built: new Date().toISOString(), grid: GRID, themes, items };
+const out = { v: 1, built: new Date().toISOString(), grid: GRID, themes, wcats: WC.defs, wcat, items };
 fs.writeFileSync(path.join(ROOT, "data/real/lite.json"), JSON.stringify(out));
 console.log(`lite.json : ${items.length} extraits (${dropped} homonymies retirées), ${(fs.statSync(path.join(ROOT, "data/real/lite.json")).size / 1e6).toFixed(1)} Mo`);

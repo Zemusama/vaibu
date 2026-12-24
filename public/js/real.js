@@ -11,7 +11,7 @@ const shards = new Map();
 // Les fichiers du corpus sont stockés compressés (gzip + base64, « .gz.txt ») pour tenir dans
 // la limite d'hébergement ; repli sur le .json brut en local.
 // Version des données : change à chaque déploiement (deploy.sh), pour ne jamais mélanger un vieux catalogue en cache et des textes récents.
-export const DATA_V = "202612222352";
+export const DATA_V = "202612241356";
 async function gunzipJson(u) {
   if (typeof DecompressionStream !== "undefined") {
     try { return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); } catch {}
@@ -54,6 +54,10 @@ const LITE_HOST = { wikipedia: "ja.wikipedia.org", wikinews: "ja.wikinews.org", 
 const LITE_LICENSE = { wikipedia: "CC BY-SA 4.0", wikinews: "CC BY 2.5", wikibooks: "CC BY-SA 4.0", wikivoyage: "CC BY-SA 4.0", wikiversity: "CC BY-SA 4.0", aozora: "Domaine public (Aozora Bunko)", globalvoices: "CC BY 3.0", osaka: "政府標準利用規約 2.0 (compatible CC BY 4.0)", ia: "Texte original écrit pour Vaibū" };
 // Centres d'intérêt : une lettre par texte (tools/build-themes.py), libellés affichés.
 export const THEMES = [["a", "Histoires et romans"], ["b", "Mystère, SF, fantastique"], ["c", "Essais et journaux"], ["d", "Manga, anime, jeux"], ["e", "Cinéma, musique, arts"], ["f", "Sport"], ["g", "Histoire"], ["h", "Sciences et tech"], ["i", "Nature et animaux"], ["j", "Voyage et lieux"], ["k", "Cuisine"], ["l", "Société et actualité"], ["m", "Langue et vie quotidienne"], ["n", "Santé"], ["o", "Mythes et religions"]];
+// Rubriques des articles Wikipédia : [[code, thème, libellé]…], fournies par le catalogue.
+export let WIKI_CATS = [];
+let wikiLabel = {};
+export const wikiCatLabel = c => wikiLabel[c] || "";
 const THEME_LABEL = Object.fromEntries(THEMES);
 export const themeLabel = t => THEME_LABEL[t] || "";
 export const segTheme = seg => work(seg).theme || "a";
@@ -95,9 +99,10 @@ export async function loadLite(b) {
   try {
     const j = await getJson(b + "data/real/lite.json");
     liteGrid = j.grid.map(Math.log);
+    WIKI_CATS = j.wcats || []; wikiLabel = Object.fromEntries(WIKI_CATS.map(([c, , l]) => [c, l]));
     lite = j.items.map(([id, src, title, main, file, chars, links, need, cov, nps, gram, sent, parts, url, date, author, dfile], k) => ({
       id, lite: true, i: 0, n: parts || 1, file, chars, need, cov, nps, gram, sent: sent || Math.max(1, chars / 45), rare: [0, 0], links, date: date || null, dfile: dfile || null,
-      wk: { id, src, title, theme: j.themes?.[k] || "a", author: author || LITE_AUTHOR[src] || srcLabel(src), genre: main,
+      wk: { id, src, title, theme: j.themes?.[k] || "a", wcat: j.wcat?.[k] || " ", author: author || LITE_AUTHOR[src] || srcLabel(src), genre: main,
         url: url || (LITE_HOST[src] ? `https://${LITE_HOST[src]}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}` : ""), license: LITE_LICENSE[src] || "" }
     }));
     liteById = new Map(lite.map(s => [s.id, s]));
