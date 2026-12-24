@@ -32,6 +32,26 @@ for f in sorted(glob.glob('/home/claude/simple/out/*.txt')):   # a* : premiers t
         elif l in CODE: lv=l; cur['v'][lv]=[]
         elif l.strip(): cur['v'][lv].append(l.strip())
 B={t:a for t,a in B.items() if a['full']}  # versions courtes retirées : tout ce qui est publié est complet, avec images
+# Niveau dérivé : « @1 » (part de l'original) ou « @2 », puis des lignes « ancien => nouveau » (chacune doit exister ; nouveau vide = supprimer)
+def source_lines(t):
+    n=0;o=[]
+    for l in wiki.convert(wiki.load(t)['wt']):
+        if l.startswith('〔img:'): n+=1; l=f'!{n} '+re.sub(r'^〔img:[^〕]+〕','',l)
+        elif l.startswith('### '): l='++ '+l[4:]
+        elif l.startswith('## '): l='+ '+l[3:]
+        o.append(l)
+    return o
+def derive(a):
+    for k in ('2','m'):
+        L=a['v'].get(k)
+        if not L or not L[0].startswith('@'): continue
+        T='\n'.join(source_lines(a['t']) if L[0]=='@1' else a['v'][L[0][1]])
+        for r in L[1:]:
+            x,y=[z.replace('⏎','\n') for z in (r.split(' => ',1) if ' => ' in r else (r[:-3],''))]
+            if x not in T: print('   ! introuvable',a['t'],k,x[:40]); continue
+            T=T.replace(x,y)
+        a['v'][k]=[l for l in T.split('\n') if l.strip()]
+for a in B.values(): derive(a)
 A=sorted(B.values(),key=lambda a:a['n']); assert len({a['n'] for a in A})==len(A),'doublon'
 IMG=json.load(open('/home/claude/simple/imgs.json'))
 def mark(l,imgs,a,k):
