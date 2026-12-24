@@ -123,6 +123,9 @@ dialog .in{padding:24px;max-height:88vh;overflow:auto}
 .page figure .zoom{border:0;background:none;padding:0;cursor:zoom-in;max-width:100%}
 .page figure img{max-width:100%;max-height:70vh;border-radius:8px;background:#fff}
 .page figcaption{font-size:.8em;line-height:1.9;text-align:left}
+.vbar{position:sticky;top:0;z-index:20;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 0;margin:0 0 6px;background:var(--bg)}
+@media(min-width:701px){.vbar{top:var(--hh,60px)}}
+.vbar::-webkit-scrollbar{display:none}.vbar .chip{flex:none;min-height:38px;white-space:nowrap}.vbar .chip[aria-pressed=true]{background:var(--ai);color:var(--bg)}
 .page .capfr{font:14px/1.5 var(--ui);letter-spacing:0;text-align:left;margin:2px 0 6px}.page .capfr summary{cursor:pointer;color:var(--ai);font-weight:700;padding:6px 0;width:max-content}
 .page .credit{display:block;font:12px/1.5 var(--ui);letter-spacing:0;color:var(--mute);text-align:left}
 dialog.zoomed{max-width:96vw;max-height:94vh;padding:10px;text-align:center}

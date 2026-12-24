@@ -8,6 +8,7 @@ import { onLookup, gradePage, ensureCard, retrievability, dueWords } from "./srs
 import { kanjiInfo, entryKey, POS_FR } from "./dict.js";
 import { generatePage, getSample } from "./gen.js";
 import { bunproLink } from "./grammar.js";
+import { matchPosition } from "./align.js";
 import { parseMarkup, imgUrl, imgPage, loadCredits } from "./markup.js";
 import { textVocab, vocabBonus, isUseful } from "./vocab.js";
 import { parseRuby, stripRuby } from "./ruby.js";
@@ -279,7 +280,8 @@ function block(p, k) {
   if (!k) return p;
   if (k.h) return h(k.h === 2 ? "h2" : "h3", { class: "sec" }, [...p.childNodes]);
   if (k.li) { p.className = "li"; return p; }
-  const img = h("img", { src: imgUrl(k.img), alt: p.textContent, loading: "lazy", decoding: "async" });
+  const img = keptImgs.get(k.img) || h("img", { src: imgUrl(k.img), loading: "lazy", decoding: "async", "data-file": k.img });
+  img.alt = p.textContent;
   const fig = h("figure", {}, h("button", { class: "zoom", "aria-label": "Agrandir l'image", onclick: () => zoomImage(k.img, p.textContent) }, img),
     h("figcaption", {}, [...p.childNodes]), k.fr ? h("details", { class: "capfr", lang: "fr" }, h("summary", {}, "Traduire"), k.fr) : null, h("a", { class: "credit", lang: "fr", href: imgPage(k.img), target: "_blank", rel: "noopener", "data-credit": k.img, text: "Auteur et licence : Wikimedia Commons" }));
   // réseau ou quota : un nouvel essai plus petit, puis un lien, sans jamais faire disparaître la légende
@@ -298,7 +300,7 @@ function zoomImage(file, alt) {
   document.body.append(d); d.showModal();
 }
 
-async function renderPage(view) {
+async function renderPage(view, after = null) {
   const pg = session.pages[session.i];
   if (pg.ai && !pg.text) {
     view.replaceChildren(h("div", { class: "reader" }, h("div", { class: "card" },
@@ -348,11 +350,12 @@ async function renderPage(view) {
     h("div", { class: "rhead" },
       h("div", {},
         h("div", { class: "small mute" }, `${pg.genre || ""} · ${pg.source === "wikif" && pg.genre === "Original" ? "Wikipédia" : pg.source === "ai" ? "généré par Claude" : pg.source === "import" ? "importé" : pg.source === "aozora" ? (pg.author ? pg.author + " · " : "") + srcLabel(pg.source) : ["wikipedia", "wikinews", "tatoeba", "wikibooks", "wikivoyage", "wikiversity", "globalvoices", "osaka", "ia", "wikif"].includes(pg.source) ? srcLabel(pg.source) : "texte de démo"} · page ${pg.pageIdx + 1}/${pg.pageCount}`),
-        h("h1", { lang: "ja", text: pg.title }), pg.fr ? h("div", { class: "mute", text: pg.fr }) : null, versionPicker(pg, view)),
+        h("h1", { lang: "ja", text: pg.title }), pg.fr ? h("div", { class: "mute", text: pg.fr }) : null),
       h("div", { class: "row small" }, h("span", { class: "mute" }, "Temps : ", h("b", { id: "rTime", text: fmtDuration(session.ms) })), canSpeak() ? speakBtn(plain) : null, furiSel)),
     prog,
     h("p", { class: "small mute", style: "margin:10px 0" }, covTxt, st.readability ? ` · lisibilité générale : ${st.readability.label}` : "",
       pg.targets?.length ? ` · mots en révision intégrés : ${pg.targets.length}` : ""),
+    versionPicker(pg, view),
     box,
     st.grammar.length ? h("div", { class: "gram" }, h("span", { class: "small mute" }, "Grammaire repérée :"),
       st.grammar.slice(0, 12).map(g => h("a", { class: "chip lvN" + g.lvl, href: bunproLink(g.name), target: "_blank", rel: "noopener", title: "Chercher sur Bunpro" }, h("b", { text: "N" + g.lvl }), g.name))) : null,
@@ -367,7 +370,10 @@ async function renderPage(view) {
   ));
   bindPopup(box, an);
   bindKeys(view, box, an, fbBtns, next);
-  scrollTo({ top: 0 });
+  const bar = view.querySelector(".vbar"), on = bar?.querySelector("[aria-pressed=true]");
+  if (bar) document.documentElement.style.setProperty("--hh", (document.querySelector("header.top")?.offsetHeight || 0) + "px"); // sous l'en-tête fixe, sur ordinateur
+  if (on) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - 60;
+  if (after) after(box); else scrollTo({ top: 0 });
 }
 
 // ---------------- Lecture à voix haute (synthèse vocale du navigateur) ----------------
@@ -454,15 +460,58 @@ function comprBox(pg) {
 function versionPicker(pg, view) {
   if (pg.source !== "wikif") return null;
   const cur = String(pg.textId).split("~")[0], vs = adaptVersions(cur), best = vs.length ? bestVersion(vs, false) : null;
-  return h("div", { class: "row small", role: "group", "aria-label": "Version de l'article", style: "gap:6px;margin-top:6px" }, h("span", { class: "mute", text: "Version :" }),
-    vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s.id === cur ? ";background:var(--ai);color:var(--bg)" : ""), "aria-pressed": String(s.id === cur), title: s === best ? "Conseillée pour toi" : "",
-      onclick: () => { if (s.id !== cur) startSession(view, { textId: s.id, n: state.settings.pagesPerSession }); } }, `${adaptLabel(s.id)}${s === best ? " (conseillé pour toi)" : ""}`)));
+  return h("div", { class: "vbar small", role: "group", "aria-label": "Version de l'article" },
+    vs.map(s => h("button", { class: "chip pick", "aria-pressed": String(s.id === cur), onclick: () => { if (s.id !== cur) switchVersion(view, s); } }, `${adaptLabel(s.id)}${s === best ? " (conseillé pour toi)" : ""}`)));
 }
+
+// Change de niveau sur place : même passage, même endroit de l'écran, même session.
+let switching = false;
+async function switchVersion(view, seg) {
+  if (switching || !pageState || pageState.finished) return;
+  switching = true;
+  try {
+    const pg = session.pages[session.i], old = pageState, chars = state.settings.pageChars;
+    const [from, t] = await Promise.all([textById(pg.textId), segAsText(seg)]);
+    // ligne en cours de lecture : la première encore visible sous la barre des niveaux
+    const box = view.querySelector("article.page"), vert = state.settings.vertical;
+    const ref = Math.max(view.querySelector(".vbar").getBoundingClientRect().bottom, 0) + 16;
+    const rows = [...box.children], line = vert ? 0 : Math.max(0, rows.findIndex(e => e.getBoundingClientRect().bottom > ref));
+    const r = rows[line].getBoundingClientRect();
+    const to = matchPosition(paginate(from.text, chars), pg.pageIdx, line, paginate(t.text, chars));
+    // pages de la session : la suite de l'article passe aussi dans la nouvelle version
+    const rest = session.pages.slice(session.i + 1), same = rest.filter(p => p.textId === pg.textId).length, others = rest.slice(same);
+    const pages = [];
+    await pushFrom(pages, others.length ? 999 : same + 1, t, to.page);
+    session.pages.splice(session.i, 1 + same, ...pages);
+    if (others.length) session.goal = Math.max(session.i + 1, session.goal + pages.length - 1 - same);
+    // la reprise suit la version affichée
+    const was = state.readTexts[pg.textId];
+    if (was && !was.done) delete state.readTexts[pg.textId];
+    if (to.page > 0 && !state.readTexts[t.id]?.done) state.readTexts[t.id] = { ts: Date.now(), page: to.page, done: false, title: t.title };
+    touchCore();
+    hidePop(true);
+    window.speechSynthesis?.cancel();
+    box.querySelectorAll("figure img").forEach(i => { if (i.complete && i.naturalWidth) keptImgs.set(i.dataset.file, i); });
+    await renderPage(view, nbox => {
+      for (const k of old.looked) pageState.looked.add(k); // mots déjà cherchés sur cette page
+      const e = nbox.children[to.line];
+      if (e && !vert) {
+        const n = e.getBoundingClientRect();
+        const want = r.top >= ref ? r.top : ref + (r.top - ref) / r.height * n.height; // paragraphe entamé : même avancement
+        scrollBy({ top: n.top - want, behavior: "instant" });
+      }
+      view.querySelector(".vbar [aria-pressed=true]")?.focus({ preventScroll: true });
+    });
+  } finally { switching = false; keptImgs.clear(); }
+}
+// images déjà chargées, reprises telles quelles au changement de niveau (pas de rechargement ni de saut)
+const keptImgs = new Map();
 
 // ---------------- Bilan de fin d'article ----------------
 // Mots nouveaux ou recherchés, avec leur première phrase, accumulés page après page.
 function collectNew(pg, an, looked) {
-  if (session.freshId !== pg.textId) { session.freshId = pg.textId; session.fresh = new Map(); }
+  const art = pg.source === "wikif" ? String(pg.textId).split("-")[0] : pg.textId; // les versions d'un article partagent le même bilan
+  if (session.freshId !== art) { session.freshId = art; session.fresh = new Map(); }
   for (const t of an.tokens) {
     if (!t.content || t.proper || !t.entry || session.fresh.has(t.key)) continue;
     const w = state.words[t.key];
@@ -543,7 +592,7 @@ function attribution(pg) {
 }
 
 async function finishPage(view, end = false) {
-  if (!pageState || pageState.finished) return; // double clic, ou touche → pendant le bilan
+  if (switching || !pageState || pageState.finished) return; // double clic, ou touche → pendant le bilan
   pageState.finished = true;
   hidePop(true);
   const pg = session.pages[session.i];
