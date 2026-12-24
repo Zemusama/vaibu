@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS = {
   pagesPerSession: 3,
   dailyGoal: 15,            // minutes de lecture par jour
   pageChars: 450,
-  source: "mix",            // mix | corpus | ai
+  source: "wikif",          // wikif | mix | real | ai
   fontSize: 22,
   autoResume: true,         // une session commence par la suite du texte en cours
   font: "mincho",
@@ -64,6 +64,7 @@ export function touchDays() { state.u.days = Date.now(); dirty.days = true; save
 export function touchWord(key) {
   const w = state.words[key];
   if (w) w.u = Date.now();
+  state.u.words = (state.u.words || 0) + 1;
   dirty.shards.add(shardOf(key));
   saveLocalSoon(); flushSoon();
 }

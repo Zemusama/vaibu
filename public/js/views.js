@@ -2,8 +2,8 @@
 import { h, $, esc, fmtDuration, fmtInt, pct, toast, dayKey, parseDay, addDays, jlptFromVocab, jlptLabel, clamp, isKanji, debounce } from "./util.js";
 import { state, today, touchCore, touchWord, word, resetAll, importState, getSyncStatus, getAccountEmail, initSync, logoutReset } from "./store.js";
 import { accountsEnabled, signIn, signUp, signOut } from "./account.js";
-import { startSession, resumeSession, currentSession, rankTexts, rankedPool, corpus, libraryTexts, statusFr, kpi, relDay } from "./reader.js";
-import { pKnown, pPrior, targetCoverage, userJlpt, setTheta, PRIOR_BY_JLPT, textStats } from "./model.js";
+import { startSession, resumeSession, currentSession, rankTexts, rankedPool, corpus, libraryTexts, statusFr, kpi, relDay, vocabReason } from "./reader.js";
+import { pKnown, pPrior, targetCoverage, userJlpt, setTheta, PRIOR_BY_JLPT, textStats, fitScore } from "./model.js";
 import { reviewQueue, review, preview, Rating, retrievability, ensureCard, dueWords } from "./srs.js";
 import { allEntries, allKanji, entryKey, lookup, kanjiInfo } from "./dict.js";
 import { createTest, profilePrior, applyProfile, Q_DEFAULT, CAN_DO, loadPseudo, currentQ, fmtRange } from "./level.js";
@@ -11,6 +11,7 @@ import { syncWaniKani, applyWaniKaniWords, WK_CONSOLE_SNIPPET } from "./wk.js";
 import { readAnkiPackage, cleanField, applyImported, ankiConnectDecks, ankiConnectRead, jpdbDecks, jpdbRead } from "./anki.js";
 import { analyze, paginate } from "./nlp.js";
 import { getSample } from "./gen.js";
+import { vocabBonus } from "./vocab.js";
 import { adaptedArticles, bestVersion, adaptLabel, adaptDone, corpusState, THEMES, WIKI_CATS, wikiCatLabel, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
 
 const ent = key => lookup(key, key, "")[0];
@@ -56,13 +57,27 @@ export async function viewLire(view) {
     seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
   } }, `${n} p.`)));
   const src = h("select", { "aria-label": "Source des textes", onchange: e => { state.settings.source = e.target.value; touchCore(); } },
-    [["mix", "Textes réels, IA si rien ne colle"], ["real", "Textes réels uniquement"], ["wikif", "Wikipédia à ton niveau"], ["ai", "Textes écrits par Claude"]].map(([v, l]) => h("option", { value: v, selected: state.settings.source === v }, l)));
+    [["wikif", "Wikipédia, choisi selon tes mots"], ["mix", "Tous les textes, au plus près de ton niveau"], ["real", "Textes réels uniquement"], ["ai", "Textes écrits par Claude"]].map(([v, l]) => h("option", { value: v, selected: state.settings.source === v }, l)));
   const rec = h("div", { class: "grid", style: "gap:10px" }, h("p", { class: "mute small", text: "Calcul de la difficulté de chaque texte pour toi…" }));
 
   const drawRec = async () => {
     const ranked = await rankedPool();
     rec.replaceChildren(...ranked.slice(0, 4).map(r => textRow(r, view)));
     if (!realAvailable()) rec.append(corpusNotice());
+  };
+  // l'article adapté le plus utile maintenant : difficulté, mots à revoir, mots utiles, centres d'intérêt
+  const nextArt = h("section", { class: "card sect", hidden: true });
+  let skip = 0;
+  const drawNext = async () => {
+    const pool = adaptedArticles().length ? await rankedPool({ only: "wikif" }) : [];
+    nextArt.hidden = !pool.length;
+    if (!pool.length) return;
+    const { seg: s, st } = pool[skip % pool.length], w = work(s);
+    nextArt.replaceChildren(h("h2", { text: "Le prochain article pour toi" }),
+      h("h3", { style: "font-size:26px;margin:6px 0 2px" }, h("span", { lang: "ja", text: w.title }), w.fr ? h("span", { class: "mute", style: "font-weight:400;font-size:16px;margin-left:10px", text: w.fr }) : null),
+      h("p", { class: "small mute", style: "margin:0 0 8px", text: `${adaptLabel(s.id)} · ${pct(st.coverage)} de mots connus` }), reasonLines(s.id),
+      h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "btn", onclick: () => startSession(view, { textId: s.id, n: pages }) }, "Lire cet article"),
+        pool.length > 1 ? h("button", { class: "btn ghost", onclick: () => { skip++; drawNext(); } }, "Un autre") : null));
   };
   const chosen = () => new Set(state.settings.interests || []);
   const themeNote = h("p", { class: "small mute", role: "status", style: "margin:8px 0 0" });
@@ -71,7 +86,7 @@ export async function viewLire(view) {
     const c = chosen(); c.has(k) ? c.delete(k) : c.add(k);
     state.settings.interests = [...c]; touchCore();
     e.currentTarget.setAttribute("aria-pressed", String(c.has(k)));
-    noteText(); drawRec();
+    noteText(); skip = 0; drawNext(); drawRec();
   } }, l)));
   noteText();
 
@@ -91,7 +106,7 @@ export async function viewLire(view) {
         h("div", { style: "height:6px;background:rgba(255,255,255,.2);border-radius:9px;margin:8px 0 4px;max-width:360px", role: "progressbar", "aria-label": "Objectif du jour", "aria-valuenow": Math.round(d.ms / 60000), "aria-valuemax": state.settings.dailyGoal },
           h("i", { style: `display:block;height:100%;border-radius:9px;background:#fff;width:${Math.min(100, d.ms / 600 / state.settings.dailyGoal)}%` })),
         h("h1", { text: "Ta lecture du jour" }),
-        h("p", { style: "opacity:.9;max-width:44ch" }, `Des textes choisis pour viser ≈ ${pct(targetCoverage())} de mots connus : une nouveauté par phrase, pas plus.`, due ? ` ${due} mot(s) en cours d'apprentissage seront glissés dans les textes.` : ""),
+        h("p", { style: "opacity:.9;max-width:44ch" }, `Des textes choisis pour viser ≈ ${pct(targetCoverage())} de mots connus : une nouveauté par phrase, pas plus.`, due ? ` ${due} mot(s) à revoir : les textes qui les contiennent passent devant.` : ""),
         h("div", { class: "row", style: "margin:16px 0" }, seg),
         h("div", { class: "row", style: "margin-bottom:18px" }, src, null),
         h("div", { class: "row" }, h("button", { class: "btn shu", style: "font-size:18px;padding:12px 26px", onclick: () => startSession(view, { n: pages }) }, "Commencer la session"),
@@ -105,11 +120,21 @@ export async function viewLire(view) {
         h("p", { class: "small mute", style: "margin-top:12px" }, state.profile.placementDone ? "L'estimation s'affine à chaque page : chaque mot lu sans recherche, ou recherché, est une observation." : "Estimation provisoire. ",
           state.profile.placementDone ? null : h("a", { href: "#niveau" }, "Passer le test de niveau (3 min)")),
         inProgress())),
+    nextArt,
     h("section", { class: "card sect" },
       realAvailable() ? h("div", {}, h("h2", { text: "Tu as envie de lire quoi ?" }), themes, themeNote) : null,
       h("h3", { style: "margin:18px 0 10px", text: "Textes recommandés" }), rec)
   );
+  await drawNext();
   await drawRec();
+}
+
+// « 3 mots que tu apprends : … » / « 6 mots utiles à découvrir : … »
+function reasonLines(id) {
+  const v = vocabReason(id);
+  if (!v || !v.oldText && !v.newText) return null;
+  const line = (t, l) => t ? h("div", {}, h("span", { class: "mute", text: t }), h("span", { lang: "ja", style: "font-family:var(--jp)", text: l })) : null;
+  return h("div", { class: "small", style: "margin-top:4px" }, line(v.oldText, v.oldList), line(v.newText, v.newList));
 }
 
 // Œuvres longues entamées : reprendre là où on s'est arrêté.
@@ -663,9 +688,9 @@ export async function viewBibliotheque(view) {
     h("h1", { style: "font-size:38px", text: "Bibliothèque" }),
     h("p", { class: "mute", style: "max-width:70ch", text: "Des textes courts écrits pour l'appli, des livres entiers du domaine public et des articles libres, tous classés selon leur difficulté pour toi. Tu peux aussi importer tes propres textes (copier-coller, .txt, .epub ou un article Wikipédia) : Vaibū mesure leur difficulté et liste les mots à préparer." }),
     adaptedSection(view),
-    realSection(view, "ia"),
-    realAvailable() ? realSection(view, "wiki") : "",
+    realAvailable() ? realSection(view, "wiki") : realSection(view, "ia"),
     booksSection(view),
+    realAvailable() ? realSection(view, "ia") : "",
     realSection(view),
     h("section", { class: "card sect" }, h("h2", { text: "Importer un texte" }),
       h("div", { class: "grid", style: "gap:10px" }, title, ta, h("div", { class: "row" }, file, addBtn), status,
@@ -767,20 +792,20 @@ function adaptedSection(view) {
   const arts = adaptedArticles();
   if (!arts.length) return "";
   const open = id => { location.hash = "#lire"; startSession(document.getElementById("app"), { textId: id, n: state.settings.pagesPerSession }); };
-  const rows = arts.map(vs => { const best = bestVersion(vs); return { vs, best, w: work(best), st: segStats(best), done: adaptDone(vs) }; });
-  const target = targetCoverage(), STEP = 12, box = h("div", { class: "grid g2", style: "gap:10px" });
+  const rows = arts.map(vs => { const best = bestVersion(vs); return { vs, best, w: work(best), st: segStats(best), done: adaptDone(vs), fit: fitScore(segStats(best)) + vocabBonus(best.id) }; });
+  const STEP = 12, box = h("div", { class: "grid g2", style: "gap:10px" });
   let cat = "all", q = "", order = "fit", shown = STEP;
   const nRes = h("p", { class: "small mute", role: "status", style: "margin:0 0 10px" });
   const more = h("button", { class: "btn ghost", style: "margin-top:10px", onclick: () => { shown += STEP; draw(); } }, "Afficher plus");
   const row = r => h("div", { class: "rt" },
     h("div", {}, h("h3", {}, h("span", { lang: "ja", text: r.w.title }), r.w.fr ? h("span", { class: "small mute", style: "font-weight:400;margin-left:8px", text: r.w.fr }) : null),
-      h("div", { class: "small mute", text: `${wikiCatLabel(r.w.wcat)} · ${pct(r.st.coverage)} de mots connus en ${adaptLabel(r.best.id) === "Original" ? "version originale" : adaptLabel(r.best.id)}${r.done ? " · lu" : ""}` }),
+      h("div", { class: "small mute", text: `${wikiCatLabel(r.w.wcat)} · ${pct(r.st.coverage)} de mots connus en ${adaptLabel(r.best.id) === "Original" ? "version originale" : adaptLabel(r.best.id)}${r.done ? " · lu" : ""}` }), r.done ? null : reasonLines(r.best.id),
       h("div", { class: "row", role: "group", "aria-label": `Versions de ${r.w.title}`, style: "gap:6px;margin-top:6px" }, r.vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s === r.best ? ";border-color:var(--ai);font-weight:700" : ""), "aria-label": `Lire en version ${adaptLabel(s.id)}`, onclick: () => open(s.id) }, adaptLabel(s.id) + (s === r.best ? " (conseillé pour toi)" : ""))))),
     h("button", { class: "btn alt", onclick: () => open(r.best.id) }, "Lire"));
   const draw = () => {
     const k = q.toLowerCase();
     const l = rows.filter(r => (cat === "all" || r.w.theme === cat) && (!k || r.w.title.includes(q) || r.w.fr.toLowerCase().includes(k)));
-    if (order === "fit") l.sort((a, b) => a.done - b.done || Math.abs(a.st.coverage - target) - Math.abs(b.st.coverage - target));
+    if (order === "fit") l.sort((a, b) => a.done - b.done || b.fit - a.fit);
     else if (order === "easy") l.sort((a, b) => segNeed(a.vs[0]) - segNeed(b.vs[0]));
     else l.sort((a, b) => (b.best.links || 0) - (a.best.links || 0));
     box.replaceChildren(...l.slice(0, shown).map(row)); more.hidden = l.length <= shown;
@@ -793,7 +818,7 @@ function adaptedSection(view) {
   return h("section", { class: "sect", id: "wikipedia-adapte" }, h("h2", { text: `Wikipédia à ton niveau (${fmtInt(arts.length)} articles)` }),
     h("p", { class: "small mute", text: "Des articles du Wikipédia japonais réécrits par Claude en quatre niveaux, de N5 à N2, avec l'article original comme dernier palier. « Lire » ouvre la version la plus proche de ton vocabulaire ; tu peux en changer à tout moment." }),
     h("div", { class: "row", style: "margin-bottom:10px" }, pick("Sujet", [["all", "Tous les sujets"], ...THEMES.filter(([k]) => has.has(k))], v => { cat = v; }),
-      pick("Tri", [["fit", "Les mieux adaptés à mon niveau"], ["easy", "Les plus faciles"], ["known", "Les plus consultés"]], v => { order = v; }),
+      pick("Tri", [["fit", "Les plus utiles pour mon vocabulaire"], ["easy", "Les plus faciles"], ["known", "Les plus consultés"]], v => { order = v; }),
       h("input", { type: "text", placeholder: "Titre, en japonais ou en français", "aria-label": "Chercher un article adapté", oninput: debounce(e => { q = e.target.value.trim(); shown = STEP; draw(); }, 300) })), nRes, box, more);
 }
 

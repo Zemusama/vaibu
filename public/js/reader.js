@@ -8,6 +8,7 @@ import { onLookup, gradePage, ensureCard, retrievability, dueWords } from "./srs
 import { kanjiInfo, entryKey, POS_FR } from "./dict.js";
 import { generatePage, getSample } from "./gen.js";
 import { bunproLink } from "./grammar.js";
+import { textVocab, vocabBonus, isUseful } from "./vocab.js";
 import { parseRuby, stripRuby } from "./ruby.js";
 import { adaptVersions, bestVersion, adaptLabel, segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
 
@@ -48,7 +49,7 @@ export async function rankedPool({ includeDemo = true, includeRead = false, only
       if (!includeRead && rt?.done && now - rt.ts < 60 * 864e5) continue;
       const st = segStats(seg);
       const inProgress = state.workProgress?.[work(seg).id] ? 4 : 0;
-      out.push({ kind: "real", seg, st, fit: fitScore(st) + inProgress + (want.size && want.has(segTheme(seg)) ? INTEREST_BONUS : 0) });
+      out.push({ kind: "real", seg, st, fit: fitScore(st) + vocabBonus(seg.id) + inProgress + (want.size && want.has(segTheme(seg)) ? INTEREST_BONUS : 0) });
     }
   }
   if (includeDemo && !only && src.demo !== false) for (const r of await rankTexts(corpus)) {
@@ -427,6 +428,75 @@ function versionPicker(pg, view) {
       onclick: () => { if (s.id !== cur) startSession(view, { textId: s.id, n: state.settings.pagesPerSession }); } }, `${adaptLabel(s.id)}${s === best ? " (conseillé pour toi)" : ""}`)));
 }
 
+// ---------------- Bilan de fin d'article ----------------
+// Mots nouveaux ou recherchés, avec leur première phrase, accumulés page après page.
+function collectNew(pg, an, looked) {
+  if (session.freshId !== pg.textId) { session.freshId = pg.textId; session.fresh = new Map(); }
+  for (const t of an.tokens) {
+    if (!t.content || t.proper || !t.entry || session.fresh.has(t.key)) continue;
+    const w = state.words[t.key];
+    if (w?.s === "known" || w?.s === "ign") continue;
+    if (looked.has(t.key) || (w?.s !== "learn" && pKnown(t) < 0.5)) session.fresh.set(t.key, { t, looked: looked.has(t.key), sent: (an.sentences[t.sent] || "").trim() });
+  }
+}
+function showBilan(view, pg, end, proceed) {
+  // d'abord ce que le lecteur a cherché, puis les mots utiles du plus fréquent au plus rare
+  const all = [...session.fresh.entries()].map(([key, x]) => ({ key, ...x, useful: isUseful(x.t.rank ?? 40000) }));
+  const words = all.sort((a, b) => b.looked - a.looked || b.useful - a.useful || (a.t.rank ?? 4e4) - (b.t.rank ?? 4e4)).slice(0, 5);
+  const inRev = key => { const w = state.words[key]; return w?.s === "learn" && !!(w.manual || w.prio); };
+  const add = x => {
+    const w = word(x.key, true);
+    w.s = "learn"; w.manual = true; w.prio ||= Date.now(); if (x.sent) w.ctx ||= x.sent.slice(0, 90);
+    ensureCard(w); touchWord(x.key);
+  };
+  const list = h("ul", { style: "list-style:none;padding:0;margin:0" });
+  const addAll = h("button", { class: "btn alt", onclick: () => { words.forEach(x => inRev(x.key) || add(x)); draw(); } }, "Tout ajouter à mes révisions");
+  const draw = () => {
+    list.replaceChildren(...words.map(x => {
+      const e = x.t.entry, on = inRev(x.key), at = x.sent.indexOf(x.t.s);
+      return h("li", { class: "bw" },
+        h("div", {},
+          h("div", {}, h("b", { lang: "ja", style: "font-family:var(--jp);font-size:20px", text: x.key }), e.r[0] !== x.key ? h("span", { lang: "ja", class: "mute", style: "margin-left:8px", text: e.r[0] }) : null,
+            h("span", { style: "margin-left:10px", text: e.s[0][1].split(";").slice(0, 2).join(";") })),
+          h("div", { lang: "ja", class: "mute", style: "font-family:var(--jp);margin-top:4px" }, at < 0 ? x.sent : [x.sent.slice(0, at), h("b", { style: "color:var(--ink)", text: x.t.s }), x.sent.slice(at + x.t.s.length)])),
+        on ? h("span", { class: "small mute", text: "Dans tes révisions" }) : h("button", { class: "btn alt", "aria-label": `Ajouter ${x.key} à mes révisions`, onclick: () => { add(x); draw(); } }, "Ajouter"));
+    }));
+    addAll.hidden = words.every(x => inRev(x.key));
+  };
+  draw();
+  // version suivante du même article : le sujet est déjà connu, les mots nouveaux se devinent mieux
+  const base = String(pg.textId).split("~")[0], vs = pg.source === "wikif" ? adaptVersions(base) : [];
+  const up = vs[vs.findIndex(s => s.id === base) + 1];
+  const reread = up && pg.source === "wikif" ? h("div", { class: "card", style: "margin-top:16px" },
+    h("h2", { text: `Relire en ${adaptLabel(up.id) === "Original" ? "version originale" : adaptLabel(up.id)}` }),
+    h("p", { class: "mute", text: `Tu connais déjà le sujet : les mots nouveaux seront plus faciles à deviner. ${pct(segStats(up).coverage)} de mots connus.` }),
+    h("button", { class: "btn", onclick: async () => {
+      const more = [];
+      await pushFrom(more, 99, await segAsText(up), 0);
+      const seg = more.filter(p => String(p.textId) === up.id); // l'original est long : une partie à la fois
+      session.pages.splice(session.i + 1, 0, ...seg);
+      session.goal = Math.max(session.goal, session.i + 1 + seg.length);
+      session.pending = null; session.i++; renderPage(view);
+    } }, "Relire maintenant")) : null;
+  view.replaceChildren(h("div", { class: "reader" },
+    h("style", {}, ".bw{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.bw:first-child{border-top:0}.bw>:last-child{flex:none}"),
+    h("h1", { style: "font-size:34px" }, "Article terminé"),
+    h("p", { class: "mute" }, h("span", { lang: "ja", text: pg.title }), pg.fr ? ` · ${pg.fr}` : ""),
+    words.length ? h("section", { class: "card" }, h("h2", { text: words.length > 1 ? `${words.length} mots à retenir` : "Un mot à retenir" }), list, h("div", { class: "row", style: "margin-top:10px" }, addAll))
+      : h("section", { class: "card" }, h("p", { style: "margin:0", text: "Aucun mot nouveau dans cet article." })),
+    reread,
+    h("div", { class: "row", style: "margin-top:20px" }, h("button", { class: "btn shu", onclick: e => { e.currentTarget.disabled = true; proceed(); } }, end ? "Terminer la session" : "Continuer →"))));
+  scrollTo({ top: 0 });
+}
+
+// Pourquoi ce texte : mots à revoir et mots utiles qu'il contient.
+export function vocabReason(id) {
+  const v = textVocab(id);
+  if (!v) return null;
+  const list = l => l.slice(0, 4).join("、") + (l.length > 4 ? "…" : ""), old = [...v.due, ...v.learning];
+  return { old, fresh: v.useful, oldText: old.length ? `${old.length} mot${old.length > 1 ? "s" : ""} que tu apprends : ` : "", oldList: list(old), newText: v.useful.length ? `${v.useful.length} mot${v.useful.length > 1 ? "s" : ""} utile${v.useful.length > 1 ? "s" : ""} à découvrir : ` : "", newList: list(v.useful) };
+}
+
 function attribution(pg) {
   const link = (u, l) => (u && /^https:\/\//.test(u) ? h("a", { href: u, target: "_blank", rel: "noopener" }, l) : null);
   if (pg.source === "tatoeba") return ["Phrases et traductions de Tatoeba, licence CC BY 2.0 FR · ", link("https://tatoeba.org/fr", "tatoeba.org")];
@@ -442,10 +512,13 @@ function attribution(pg) {
 }
 
 async function finishPage(view, end = false) {
+  if (!pageState || pageState.finished) return; // double clic, ou touche → pendant le bilan
+  pageState.finished = true;
   hidePop(true);
   const pg = session.pages[session.i];
   session.read = (session.read || 0) + 1;
   const { an, st, looked } = pageState;
+  collectNew(pg, an, looked); // avant de noter la page : l'état des mots va changer
   const seen = new Set();
   for (const t of an.tokens) {
     if (!t.content || t.proper) continue;
@@ -464,7 +537,8 @@ async function finishPage(view, end = false) {
     w.ls = Date.now();
     touchWord(key);
   }
-  const g = gradePage(seen, looked);
+  let g = { graded: 0 };
+  try { g = gradePage(seen, looked); } catch (e) { console.warn("notation", e); } // une carte abîmée ne doit pas bloquer la lecture
   updateThetaFromPage(an.tokens, looked);
   const d = today();
   d.chars += st.chars; d.words += st.contentCount; d.pages += 1;
@@ -476,6 +550,14 @@ async function finishPage(view, end = false) {
     if (pg.workId) markProgress(pg, done);
     touchCore();
   }
+  if (pg.textId && pg.pageIdx + 1 >= pg.pageCount && pg.source !== "aozora" && (session.fresh?.size || pg.source === "wikif")) {
+    session.pending = (v = view) => showBilan(v, pg, end, () => { session.pending = null; return nextPage(v, end); });
+    return session.pending();
+  }
+  return nextPage(view, end);
+}
+
+async function nextPage(view, end) {
   if (!end && session.i >= session.pages.length - 1) {
     // pas de plafond : on prolonge avec la suite du texte, ou un nouveau texte adapté
     view.querySelector(".rfoot .btn.shu")?.setAttribute("disabled", "");
@@ -677,4 +759,4 @@ export function relDay(ts) {
   return `dans ${Math.round(d / 30)} mois`;
 }
 
-export function resumeSession(view) { hidePop(true); return renderPage(view); }
+export function resumeSession(view) { hidePop(true); if (session.pending) return session.pending(view); return renderPage(view); }

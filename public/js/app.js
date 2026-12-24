@@ -59,6 +59,9 @@ async function boot() {
     const target = a.getAttribute("href");
     if (target && target === (location.hash || "#lire")) { e.preventDefault(); route(); scrollTo({ top: 0 }); }
   });
+  // Wikipédia adapté devient la source par défaut ; l'ancien défaut (« mix ») est remplacé une seule fois, le choix reste modifiable
+  const wikiDefault = () => { const S = state.settings; if (!S.wikiFirst) { S.wikiFirst = true; if (S.source === "mix") S.source = "wikif"; } };
+  wikiDefault();
   route();
   // corpus réel puis phrases Tatoeba en arrière-plan : l'app est utilisable tout de suite
   const idle = () => ["#lire", "#bibliotheque", "#niveau", ""].includes(location.hash) && !currentSession();
@@ -72,7 +75,7 @@ async function boot() {
   const chip = $("#syncChip");
   onSync(s => {
     chip.textContent = { sync: "synchronisation…", ok: "synchronisé", err: "synchro en échec", loaded: "synchronisé" }[s] || (accountsEnabled() ? "se connecter" : "stockage local");
-    if (s === "loaded") route();
+    if (s === "loaded") { wikiDefault(); route(); }
   });
   if (accountsEnabled()) { chip.style.cursor = "pointer"; chip.onclick = () => { location.hash = "#reglages"; }; }
   initSync();

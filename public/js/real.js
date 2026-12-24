@@ -4,6 +4,7 @@
 import { state } from "./store.js";
 import { pKnown, userJlpt, pPrior, targetCoverage } from "./model.js";
 import { GRAMMAR } from "./grammar.js";
+import { setVocab } from "./vocab.js";
 
 let index = null, base = "";
 const shards = new Map();
@@ -11,7 +12,7 @@ const shards = new Map();
 // Les fichiers du corpus sont stockés compressés (gzip + base64, « .gz.txt ») pour tenir dans
 // la limite d'hébergement ; repli sur le .json brut en local.
 // Version des données : change à chaque déploiement (deploy.sh), pour ne jamais mélanger un vieux catalogue en cache et des textes récents.
-export const DATA_V = "202612241529";
+export const DATA_V = "202612241549";
 async function gunzipJson(u) {
   if (typeof DecompressionStream !== "undefined") {
     try { return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); } catch {}
@@ -124,6 +125,7 @@ export async function loadLite(b) {
     adapted = new Map();
     for (const s of lite) if (s.wk.src === "wikif") { const g = adaptKey(s.id); s.wk.fr = j.frs?.[g] || ""; (adapted.get(g) || adapted.set(g, []).get(g)).push(s); }
     for (const v of adapted.values()) v.sort((a, b) => adaptLevel(b.id) - adaptLevel(a.id));
+    setVocab(await getJson(b + "data/real/vocab.json").catch(() => null)); // facultatif : sans lui, le choix se fait sur la seule difficulté
     liteState = "ok";
   } catch (e) { console.error("corpus", e); lite = null; liteState = "err"; }
   return lite;
