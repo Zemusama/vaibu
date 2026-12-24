@@ -12,5 +12,5 @@ for l in sys.stdin.buffer:
     elif any(c.startswith('良質な記事') for c in C): q=max(q,1)
     p=x.get('popularity_score') or 0;k=x.get('incoming_links') or 0
     if not(q or p>6e-6 or k>2500): continue
-    out.write(orjson.dumps({'t':x['title'],'q':q,'p':p,'k':k,'wd':x.get('wikibase_item'),'v':x.get('version'),'ts':x.get('timestamp'),'cats':C,'tags':[w for w in x.get('weighted_tags') or [] if 'articletopic' in w][:8],'h':x.get('heading'),'open':x.get('opening_text'),'text':(x.get('text') or '')[:9000],'len':len(x.get('text') or '')})+b'\n')
+    out.write(orjson.dumps({'t':x['title'],'q':q,'p':p,'k':k,'wd':x.get('wikibase_item'),'v':x.get('version'),'ts':x.get('timestamp'),'cats':C,'tags':[w for w in x.get('weighted_tags') or [] if 'articletopic' in w][:8],'h':x.get('heading'),'open':x.get('opening_text'),'text':(x.get('text') or ''),'len':len(x.get('text') or '')})+b'\n')
 print(sys.argv[1],n,file=sys.stderr)

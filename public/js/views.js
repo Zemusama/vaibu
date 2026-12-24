@@ -11,7 +11,7 @@ import { syncWaniKani, applyWaniKaniWords, WK_CONSOLE_SNIPPET } from "./wk.js";
 import { readAnkiPackage, cleanField, applyImported, ankiConnectDecks, ankiConnectRead, jpdbDecks, jpdbRead } from "./anki.js";
 import { analyze, paginate } from "./nlp.js";
 import { getSample } from "./gen.js";
-import { adaptedArticles, bestVersion, adaptLevel, adaptDone, corpusState, THEMES, WIKI_CATS, wikiCatLabel, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
+import { adaptedArticles, bestVersion, adaptLabel, adaptDone, corpusState, THEMES, WIKI_CATS, wikiCatLabel, themeLabel, segTheme, realIndex, realAvailable, allSegs, allWorks, findSeg, findSegOfWork, segStats, work, srcLabel, sentencesReady, segNeed, bookStats, bookWorks, loadBookDetail, bookCurve } from "./real.js";
 
 const ent = key => lookup(key, key, "")[0];
 const gloss1 = e => e?.s?.[0]?.[1] || "";
@@ -762,7 +762,7 @@ function corpusNotice() {
     h("button", { class: "btn", onclick: () => dispatchEvent(new Event("vaibu:retry")) }, "Réessayer"));
 }
 
-// Articles Wikipédia réécrits en cinq niveaux : une ligne par article, la version conseillée ouverte par défaut.
+// Articles Wikipédia réécrits en quatre niveaux, plus l'original : une ligne par article, la version conseillée ouverte par défaut.
 function adaptedSection(view) {
   const arts = adaptedArticles();
   if (!arts.length) return "";
@@ -774,8 +774,8 @@ function adaptedSection(view) {
   const more = h("button", { class: "btn ghost", style: "margin-top:10px", onclick: () => { shown += STEP; draw(); } }, "Afficher plus");
   const row = r => h("div", { class: "rt" },
     h("div", {}, h("h3", {}, h("span", { lang: "ja", text: r.w.title }), r.w.fr ? h("span", { class: "small mute", style: "font-weight:400;margin-left:8px", text: r.w.fr }) : null),
-      h("div", { class: "small mute", text: `${wikiCatLabel(r.w.wcat)} · version conseillée : N${adaptLevel(r.best.id)}, ${pct(r.st.coverage)} connus${r.done ? " · lu" : ""}` }),
-      h("div", { class: "row", role: "group", "aria-label": `Versions de ${r.w.title}`, style: "gap:6px;margin-top:6px" }, r.vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s === r.best ? ";border-color:var(--ai);font-weight:700" : ""), "aria-label": `Lire en N${adaptLevel(s.id)}`, onclick: () => open(s.id) }, `N${adaptLevel(s.id)}`)))),
+      h("div", { class: "small mute", text: `${wikiCatLabel(r.w.wcat)} · version conseillée : ${adaptLabel(r.best.id)}, ${pct(r.st.coverage)} connus${r.done ? " · lu" : ""}` }),
+      h("div", { class: "row", role: "group", "aria-label": `Versions de ${r.w.title}`, style: "gap:6px;margin-top:6px" }, r.vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s === r.best ? ";border-color:var(--ai);font-weight:700" : ""), "aria-label": `Lire en version ${adaptLabel(s.id)}`, onclick: () => open(s.id) }, adaptLabel(s.id))))),
     h("button", { class: "btn alt", onclick: () => open(r.best.id) }, "Lire"));
   const draw = () => {
     const k = q.toLowerCase();
@@ -791,7 +791,7 @@ function adaptedSection(view) {
   const has = new Set(rows.map(r => r.w.theme));
   draw();
   return h("section", { class: "sect", id: "wikipedia-adapte" }, h("h2", { text: `Wikipédia à ton niveau (${fmtInt(arts.length)} articles)` }),
-    h("p", { class: "small mute", text: "Des articles du Wikipédia japonais réécrits par Claude en cinq niveaux, de N5 à N1. « Lire » ouvre la version la plus proche de ton vocabulaire ; tu peux en changer à tout moment." }),
+    h("p", { class: "small mute", text: "Des articles du Wikipédia japonais réécrits par Claude en quatre niveaux, de N5 à N2, avec l'article original comme dernier palier. « Lire » ouvre la version la plus proche de ton vocabulaire ; tu peux en changer à tout moment." }),
     h("div", { class: "row", style: "margin-bottom:10px" }, pick("Sujet", [["all", "Tous les sujets"], ...THEMES.filter(([k]) => has.has(k))], v => { cat = v; }),
       pick("Tri", [["fit", "Les mieux adaptés à mon niveau"], ["easy", "Les plus faciles"], ["known", "Les plus consultés"]], v => { order = v; }),
       h("input", { type: "text", placeholder: "Titre, en japonais ou en français", "aria-label": "Chercher un article adapté", oninput: debounce(e => { q = e.target.value.trim(); shown = STEP; draw(); }, 300) })), nRes, box, more);

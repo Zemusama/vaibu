@@ -9,7 +9,7 @@ import { kanjiInfo, entryKey, POS_FR } from "./dict.js";
 import { generatePage, getSample } from "./gen.js";
 import { bunproLink } from "./grammar.js";
 import { parseRuby, stripRuby } from "./ruby.js";
-import { adaptVersions, bestVersion, adaptLevel, segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
+import { adaptVersions, bestVersion, adaptLabel, segTheme, realIndex, realAvailable, allSegs, liteLicense, findSeg, findSegOfWork, liteSeg, nextSegOf, candidates, segStats, segAsText, work, markProgress, srcLabel, loadSentences, pickSentences, markSentencesSeen, sentencesReady, examplesFor } from "./real.js";
 
 export let corpus = [];
 export const setCorpus = c => { corpus = c; };
@@ -421,10 +421,10 @@ function comprBox(pg) {
 // Article adapté : passer à la version plus simple ou plus riche sans quitter la lecture.
 function versionPicker(pg, view) {
   if (pg.source !== "wikif") return null;
-  const vs = adaptVersions(pg.textId), best = vs.length ? bestVersion(vs) : null;
+  const cur = String(pg.textId).split("~")[0], vs = adaptVersions(cur), best = vs.length ? bestVersion(vs) : null;
   return h("div", { class: "row small", role: "group", "aria-label": "Version de l'article", style: "gap:6px;margin-top:6px" }, h("span", { class: "mute", text: "Version :" }),
-    vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s.id === pg.textId ? ";background:var(--ai);color:var(--bg)" : ""), "aria-pressed": String(s.id === pg.textId), title: s === best ? "Conseillée pour toi" : "",
-      onclick: () => { if (s.id !== pg.textId) startSession(view, { textId: s.id, n: state.settings.pagesPerSession }); } }, `N${adaptLevel(s.id)}${s === best ? " ★" : ""}`)));
+    vs.map(s => h("button", { class: "chip pick", style: "min-height:36px" + (s.id === cur ? ";background:var(--ai);color:var(--bg)" : ""), "aria-pressed": String(s.id === cur), title: s === best ? "Conseillée pour toi" : "",
+      onclick: () => { if (s.id !== cur) startSession(view, { textId: s.id, n: state.settings.pagesPerSession }); } }, `${adaptLabel(s.id)}${s === best ? " ★" : ""}`)));
 }
 
 function attribution(pg) {
@@ -434,6 +434,7 @@ function attribution(pg) {
   if (["wikibooks", "wikivoyage", "wikiversity", "globalvoices"].includes(pg.source)) return [`Texte de ${srcLabel(pg.source)}, mis en page pour la lecture · licence ${liteLicense(pg.source)} · `, link(pg.url, "texte original et auteurs")];
   if (pg.source === "ia") return ["Texte original écrit par Claude (Anthropic) pour Vaibū, calibré par niveau"];
   if (pg.source === "osaka") return ["出典：大阪市ホームページ（", link(pg.url, pg.url), "）を加工して作成 · mise en page et furigana convertis pour la lecture · licence 政府標準利用規約 2.0 (compatible CC BY 4.0)"];
+  if (pg.source === "wikif" && /-1(~|$)/.test(pg.textId)) return ["Texte original de Wikipédia, mis en page pour la lecture · licence CC BY-SA 4.0 · ", link(pg.url, "article et auteurs")];
   if (pg.source === "wikif") return ["Adaptation simplifiée par Claude de l'article de Wikipédia « ", link(pg.url, pg.title), " » (auteurs dans son historique) : vocabulaire, longueur et tournures modifiés · licence CC BY-SA 4.0"];
   if (/wikipedia\.org/.test(pg.url || "")) return ["Extrait de Wikipédia, mis en page pour la lecture · licence CC BY-SA 4.0 · ", link(pg.url, "article original et auteurs")];
   if (pg.source === "aozora") return [`${pg.license} · `, link(pg.url, "fiche Aozora Bunko")];
