@@ -14,3 +14,9 @@ Complets : ツチノコ てるてる坊主 お年玉 風鈴. Suivants déjà lus
 
 RÈGLE (Zemu) : toutes les versions, N5 compris, ont toutes les images et gardent tous les faits possibles. Les versions courtes a01/a02 ne sont plus publiées (build.py filtre). Complets : 7 (+ 大福 あやとり おみくじ).
 - capfr.txt : traduction française de chaque légende, obligatoire (build.py refuse sinon). Affichée au toucher (« Traduire »).
+
+## Avancement (24/12 soir) : 16 / 100 complets
+En ligne : ツチノコ てるてる坊主 お年玉 風鈴 大福 あやとり おみくじ 大晦日 除夜の鐘 成人の日 猫カフェ 招き猫 初詣 絵馬 一寸法師 お辞儀 (n° 1-27, prochain = 28).
+Méthode rapide : écrire 5, 4, 3 en entier ; niveau 2 = « @1 » + lignes « ancien => nouveau » (part de l'original) ; m = « @2 » + idem (part du niveau 2). m.sh affiche « ! introuvable » si une ligne ne correspond pas. Toujours relire le m produit.
+wiki.py garde désormais {{Indent}}, {{Multiple image}} et les tableaux wikitable (une ligne « ・a／b／c » par rangée).
+Suivants : 暖簾 土産 駄菓子 ホワイトデー 名刺 浴衣 風呂敷 かるた キツネ 布団 座敷童子 お守り 味噌汁 福袋 割り箸 下駄 畳 天狗 運動会 どら焼き 柴犬 緑茶 たい焼き… トイレの花子さん : contenu dur (maltraitance, suicide), à éviter ou à voir avec Zemu.

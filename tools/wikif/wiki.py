@@ -11,7 +11,11 @@ def tmpl(t):
     if n in('仮リンク','link-en','日本語版にない記事リンク','ill','ill2'): 
         lab=[p for p in t.params if str(p.name).strip() in('label','redirect')]; return txt(lab[0].value) if lab and str(lab[0].name).strip()=='label' else g(0)
     if n in('補助漢字フォント','cjk','jisx0208フォント','拡張漢字','jis2004フォント','smaller','small','big','nowrap','nobr','jis90フォント','cjkv','cjk統合漢字拡張b','行内引用','和暦','okina'): return g(0)
-    if n in('quote','quotation','引用','cquote','blockquote'): return '\n'+(g(0) or ''.join(txt(p.value) for p in t.params if str(p.name).strip() in('text','1')))+'\n'
+    if n in('quote','quotation','引用','cquote','blockquote','indent'): return '\n'+(g(0) or ''.join(txt(p.value) for p in t.params if str(p.name).strip() in('text','1')))+'\n'
+    if n in('multiple image','複数画像'):
+        d={str(p.name).strip():p.value for p in t.params}
+        return ''.join(img(str(d[f'image{i}']),str(d.get(f'caption{i}','') or d.get('footer',''))) for i in range(1,11) if str(d.get(f'image{i}','')).strip())
+    if n in('center','right','left','nts'): return g(0)
     if n in('convert','cvt'): return g(0)+g(1)
     if n in('color','font color','fontsize'): return g(1)
     if n in('columns-list','col-begin','div col','multicol','列'): return '\n'+'\n'.join(txt(p.value) for p in t.params if str(p.name).strip() in('1','2'))+'\n'
@@ -59,7 +63,13 @@ def txt(code):
                     if f.strip(): o+=img(f,a[1] if len(a)>1 else '')
             elif g in('ref','references','table','timeline','math','score','syntaxhighlight','source','imagemap','sup'): 
                 if g=='table':
-                    # tableaux : seulement les images qu'ils contiennent
+                    # tableaux de données : une ligne de liste par rangée, puis les images
+                    if 'wikitable' in str(n.attributes):
+                        for r in n.contents.filter_tags(recursive=False,matches=lambda x:str(x.tag)=='tr') or []:
+                            c=[re.sub(r'\s+|〔img:[^〕]*〕',' ',txt(x.contents)).strip() for x in r.contents.filter_tags(recursive=False) if str(x.tag) in('td','th')]
+                            if any(c): o+='\n・'+'／'.join(x for x in c if x)
+                        # rangée d'en-tête sans |-
+                        o+='\n'
                     for w in n.contents.filter_wikilinks(): 
                         s=link(w) 
                         if '〔img:' in s: o+=s
